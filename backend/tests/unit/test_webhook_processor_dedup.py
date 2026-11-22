@@ -42,6 +42,7 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +69,7 @@ def seed_owner(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,

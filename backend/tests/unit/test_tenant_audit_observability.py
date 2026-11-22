@@ -296,7 +296,7 @@ class TestTask39AuditCoverageMatrix:
                 verb=verb,
                 entity_id=uuid.uuid4(),
                 institution_id=institution_id,
-                actor_id=uuid.uuid4(),
+                actor_id=build_profile(role="admin").id,
                 actor_role="super_admin",
                 metadata={
                     "phone": "+260971234567",
@@ -326,7 +326,7 @@ class TestTask39AuditCoverageMatrix:
             version=3,
             mime_type="image/png",
             checksum_sha256="a" * 64,
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="super_admin",
         )
         TenantAuditService.record_official_document_queued(
@@ -334,7 +334,7 @@ class TestTask39AuditCoverageMatrix:
             institution_id=institution_id,
             document_type="application_slip",
             task_id="celery-task-1",
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="student",
         )
         TenantAuditService.record_official_document_generated(
@@ -349,14 +349,14 @@ class TestTask39AuditCoverageMatrix:
             application_id=application_id,
             institution_id=institution_id,
             document_type="application_slip",
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="student",
         )
         TenantAuditService.record_official_document_emailed(
             application_id=application_id,
             institution_id=institution_id,
             document_type="application_slip",
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="student",
         )
 
@@ -377,7 +377,7 @@ class TestTask39AuditCoverageMatrix:
     def test_application_decision_and_denial_actions_are_complete(self):
         institution_id = uuid.uuid4()
         application_id = uuid.uuid4()
-        actor_id = uuid.uuid4()
+        actor_id = build_profile(role="admin").id
 
         TenantAuditService.record_review_decision(
             application_id=application_id,

@@ -52,6 +52,7 @@ from apps.common.communication_service import (
 )
 from apps.common.models import CommunicationTemplate
 from tests.tenant_fixtures import build_tenant_world
+from tests.tenant_fixtures import quarantine_unassigned
 
 # ---------------------------------------------------------------------------
 # Brand-safety vocabulary (R14.3, R14.7, R14.8; mirrors the R10 brand guard).
@@ -359,8 +360,9 @@ class TestCommunicationTemplateProperty22:
             institution.admissions_email = None
             institution.save()
         else:  # no_institution — unknown / future school (R14.7)
-            application.institution_ref = None
-            application.save(update_fields=["institution_ref"])
+            # Quarantined with it: the real schema refuses a submitted row without
+            # its canonical school otherwise (Spec B task 6.5).
+            application = quarantine_unassigned(application, institution_ref=None)
 
         context = _build_context(application)
 

@@ -29,6 +29,7 @@ from unittest.mock import patch
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
 
 _VER = "apps.documents.payment_service_mixins._verification"
 
@@ -65,7 +66,7 @@ def _seed(*, status: str = "pending", app_payment_status: str = "pending_review"
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{token.upper()}",
         user=profile,
@@ -579,7 +580,7 @@ def test_admin_override_without_a_payment_row_records_force_approved():
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{token.upper()}",
         user=student,

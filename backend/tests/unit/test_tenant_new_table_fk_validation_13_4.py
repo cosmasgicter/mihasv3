@@ -209,21 +209,28 @@ pg_only = pytest.mark.skipif(
 
 
 def _reproduce_july_not_valid_fks() -> None:
-    """Add the July-named FKs ``NOT VALID`` if they are absent.
+    """Put the July-named FKs into the ``NOT VALID`` state the validate script starts from.
 
-    A Django-built test database carries Django-named, already-valid FKs on
-    these tables; the July names only exist on a database built from the raw
-    SQL scripts (the fresh-from-empty and self-hosted production path). This
-    reproduces that state so the script under test has something to do -
-    the same technique ``test_tenant_fk_validation_3_4.py`` uses.
+    A Django-built test database carried Django-named, already-valid FKs on
+    these tables, so the July names had to be added. Since Spec B task 6.2 the
+    test database is the real schema plus every script, so the July FKs exist
+    and ``2026_08_12_01_tenant_new_table_fk_validate.sql`` has already
+    validated them; each is dropped and re-added ``NOT VALID``, which is the
+    state a database that ran only the July expand scripts is in (Spec B task
+    6.5). The validate script under test then validates them again, so the
+    database ends as it started. Same technique as
+    ``test_tenant_fk_validation_3_4.py``.
     """
     with connection.cursor() as cursor:
         for table, name, column, target in JULY_TENANT_FKS:
             cursor.execute(
-                "SELECT 1 FROM pg_constraint WHERE conname = %s", [name]
+                "SELECT convalidated FROM pg_constraint WHERE conname = %s", [name]
             )
-            if cursor.fetchone():
+            row = cursor.fetchone()
+            if row is not None and row[0] is False:
                 continue
+            if row is not None:
+                cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT {name}")
             cursor.execute(
                 f'ALTER TABLE {table} ADD CONSTRAINT {name} '
                 f'FOREIGN KEY ({column}) REFERENCES {target} (id) NOT VALID'

@@ -30,6 +30,7 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +62,7 @@ def _seed_application(profile):
     from apps.applications.models import Application
 
     now = timezone.now()
-    return Application.objects.create(
+    return create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,

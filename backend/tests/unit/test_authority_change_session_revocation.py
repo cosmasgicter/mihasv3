@@ -56,7 +56,7 @@ class TestAuthorityChangeSessionRevocation:
         _session(user.id, jti="jti-2")
 
         revoked = revoke_sessions_for_authority_change(
-            user.id, reason="role", actor_id=uuid.uuid4()
+            user.id, reason="role", actor_id=build_profile(role="admin").id
         )
 
         assert revoked == 2
@@ -79,7 +79,7 @@ class TestAuthorityChangeSessionRevocation:
         user = build_profile(role="reviewer")
         _session(user.id, jti="jti-a")
 
-        actor = uuid.uuid4()
+        actor = build_profile(role="admin").id
         revoke_sessions_for_authority_change(
             user.id, reason="reviewer_assigned", actor_id=actor
         )

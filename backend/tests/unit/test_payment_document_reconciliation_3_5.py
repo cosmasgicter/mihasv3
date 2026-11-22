@@ -272,6 +272,20 @@ def _reproduce_pre_3_5_documents() -> None:
         cursor.execute("DROP INDEX IF EXISTS uq_application_documents_one_current")
 
 
+def _reproduce_pre_3_5_payments_check() -> None:
+    """Recreate the pre-3.5 ``payments`` shape by dropping ``payments_application_id_not_null``.
+
+    Same purpose as :func:`_reproduce_pre_3_5_documents`. Since Spec B task 6.2
+    the test database is the real schema plus every script, so the CHECK that
+    ``2026_07_19_01`` adds NOT VALID and ``_03`` validates is already validated,
+    and it refuses the orphan payments these tests seed as the legacy state.
+    Dropping it inside the test's transaction restores the pre-migration
+    baseline; the expand script re-adds it NOT VALID (Spec B task 6.5).
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_application_id_not_null")
+
+
 def _payments_fk_def() -> str:
     with connection.cursor() as cursor:
         cursor.execute(
@@ -306,6 +320,7 @@ def test_payments_mandatory_check_gate_fails_then_passes():
 
     world = build_tenant_world()
 
+    _reproduce_pre_3_5_payments_check()
     _apply_sql_file(EXPAND)
     assert _mandatory_check_unvalidated(), "expand should leave the CHECK NOT VALID"
 
@@ -350,6 +365,7 @@ def test_orphan_payments_recovered_or_quarantined_never_deleted():
     app_id = world.application.id
     user_id = world.student.id
 
+    _reproduce_pre_3_5_payments_check()
     # Insert two orphans BEFORE the constraint exists (legacy state).
     recoverable = Payment.objects.create(
         user_id=user_id, amount=Decimal("153.00"), status="failed",
@@ -396,6 +412,7 @@ def test_mandatory_check_fails_closed_on_unquarantined_orphan():
     from tests.tenant_fixtures import build_tenant_world
 
     world = build_tenant_world()
+    _reproduce_pre_3_5_payments_check()
     Payment.objects.create(
         user_id=world.student.id, amount=Decimal("153.00"), status="failed",
         application_id=None, metadata={},

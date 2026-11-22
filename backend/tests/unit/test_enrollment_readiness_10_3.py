@@ -72,6 +72,7 @@ from tests.tenant_fixtures import (
     build_tenant_world,
     build_two_tenant_worlds,
 )
+from tests.tenant_fixtures import record_assignment_exception
 
 
 # ---------------------------------------------------------------------------
@@ -127,9 +128,15 @@ def _offer(world, *, status="approved", days_to_deadline=14):
     application.enrollment_confirmation_deadline = timezone.now() + timedelta(
         days=days_to_deadline
     )
-    application.save(
-        update_fields=["status", "decision_date", "enrollment_confirmation_deadline"]
-    )
+    fields = ["status", "decision_date", "enrollment_confirmation_deadline"]
+    if application.program_offering_id is None:
+        # A legacy row past draft exists only quarantined in the real schema
+        # (chk_applications_canonical_assignment), Spec B task 6.5.
+        application.assignment_quarantined = True
+        fields.append("assignment_quarantined")
+    application.save(update_fields=fields)
+    if application.assignment_quarantined:
+        record_assignment_exception(application)
     return application
 
 

@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 from django.db import connection
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +163,7 @@ def test_backfill_populates_skips_and_is_idempotent(backfill_module, caplog):
     )
 
     def _make_application(program_value: str) -> Application:
-        return Application.objects.create(
+        return create_legacy_application(
             id=uuid.uuid4(),
             application_number=(
                 f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"

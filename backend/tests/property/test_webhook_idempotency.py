@@ -25,6 +25,7 @@ import pytest
 from django.utils import timezone
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from tests.tenant_fixtures import create_legacy_application
 
 # ---------------------------------------------------------------------------
 # Strategies — the delivery counts and event types that actually occur
@@ -63,7 +64,7 @@ def _seed_pending_payment():
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{token.upper()}",
         user=profile,

@@ -87,6 +87,7 @@ from apps.common.dev_bypass import (
 )
 from apps.documents.risk_views import RiskFlagsListView
 from apps.documents.payment_admin_views import SuperAdminPaymentCorrectionView
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +169,7 @@ def _seed_pending_payment(owner_profile):
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=(
             f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
@@ -242,7 +243,7 @@ def _seed_payment_with_risk_flag(owner_profile):
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=(
             f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"

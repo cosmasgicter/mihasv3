@@ -54,6 +54,7 @@ from apps.applications.serializers import (
     ApplicationTrackingSerializer,
 )
 from tests.tenant_fixtures import build_profile, build_tenant_world
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +142,7 @@ def build_legacy_application(*, institution, program, intake, status="submitted"
     student = build_profile(role="student")
     now = timezone.now()
     sfx = uuid.uuid4().hex[:8].upper()
-    return Application.objects.create(
+    return create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{sfx}",
         public_tracking_code=f"TRK-{uuid.uuid4().hex[:12].upper()}",

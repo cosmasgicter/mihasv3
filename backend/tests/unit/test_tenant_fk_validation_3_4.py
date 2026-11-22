@@ -227,18 +227,27 @@ def _apply_sql_file(path: Path) -> None:
 
 
 def _reproduce_june_not_valid_fks() -> None:
-    """Add the 24 June-named NOT VALID tenant FKs the conftest (Django) schema
-    lacks, reproducing the genuine fresh-from-empty state. Postgres permits a
-    second FK on a column, so these sit alongside the Django-named validated
-    ones; each is NOT VALID so no existing row is scanned."""
+    """Put the 24 June-named tenant FKs into the NOT VALID state, reproducing
+    the genuine fresh-from-empty state. Postgres permits a second FK on a
+    column, so these sit alongside any Django-named validated ones; each is NOT
+    VALID so no existing row is scanned.
+
+    The Django-built test database lacked the June names, so they were added.
+    Since Spec B task 6.2 the test database is the real schema plus every script,
+    where the June FKs exist and ``2026_07_18_01_tenant_fk_validate.sql`` has
+    already validated them, so each validated one is dropped and re-added NOT
+    VALID inside the test's transaction (Spec B task 6.5)."""
     with connection.cursor() as cursor:
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
         for table, name, column, ref in TENANT_FKS_34:
             cursor.execute(
-                "SELECT 1 FROM pg_constraint WHERE conname = %s", [name]
+                "SELECT convalidated FROM pg_constraint WHERE conname = %s", [name]
             )
-            if cursor.fetchone():
+            row = cursor.fetchone()
+            if row is not None and row[0] is False:
                 continue
+            if row is not None:
+                cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT {name}")
             cursor.execute(
                 f'ALTER TABLE {table} ADD CONSTRAINT {name} '
                 f'FOREIGN KEY ({column}) REFERENCES {ref}(id) NOT VALID'

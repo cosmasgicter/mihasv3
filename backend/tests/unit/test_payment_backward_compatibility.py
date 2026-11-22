@@ -28,6 +28,7 @@ from decimal import Decimal
 
 import pytest
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +107,7 @@ def seeded_payments(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=user,
@@ -139,7 +140,7 @@ def seeded_payments(db):
             # active legacy rows get their own otherwise-identical
             # applications while terminal rows keep sharing the base one.
             if status in {"pending", "deferred"}:
-                payment_application = Application.objects.create(
+                payment_application = create_legacy_application(
                     id=uuid.uuid4(),
                     application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
                     user=user,

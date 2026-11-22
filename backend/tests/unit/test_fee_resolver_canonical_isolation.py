@@ -29,6 +29,7 @@ from apps.documents.fee_resolver import (
     FeeResolver,
 )
 from apps.documents.models import ProgramFee
+from tests.tenant_fixtures import create_legacy_application
 
 
 def _institution(suffix: str) -> Institution:
@@ -230,7 +231,7 @@ def test_resolve_for_application_uses_canonical_offering():
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,

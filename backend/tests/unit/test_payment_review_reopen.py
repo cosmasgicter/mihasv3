@@ -26,6 +26,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.accounts.authentication import JWTUser
 from apps.applications.admin_review_views import ApplicationReviewView
+from tests.tenant_fixtures import create_legacy_application
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +87,7 @@ def seed(db):
         first_name="A", last_name="D", role="admin", is_active=True,
         created_at=now, updated_at=now,
     )
-    app = Application.objects.create(
+    app = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=student, full_name="S T", date_of_birth=now.date().replace(year=2000),

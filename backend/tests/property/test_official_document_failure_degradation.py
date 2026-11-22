@@ -86,6 +86,7 @@ from tests.unit.test_official_document_dedup_guard import (
     _seed_profile,
     _stored_fingerprint,
 )
+from tests.tenant_fixtures import user_triggers_disabled
 
 pytestmark = pytest.mark.tenant
 
@@ -290,9 +291,13 @@ class TestFailedGenerationDegradesSafely:
         ApplicationDocument.objects.filter(id=prior.id).update(
             uploaded_at=timezone.now() - timedelta(hours=1)
         )
-        Application.objects.filter(id=application.id).update(
-            updated_at=timezone.now() + timedelta(days=1)
-        )
+        # With the user triggers off: the real schema's BEFORE UPDATE trigger
+        # would set updated_at = now(), the same value the generator just
+        # fingerprinted inside this transaction (Spec B task 6.5).
+        with user_triggers_disabled():
+            Application.objects.filter(id=application.id).update(
+                updated_at=timezone.now() + timedelta(days=1)
+            )
         application.refresh_from_db()
         prior.refresh_from_db()
         before = _snapshot(prior)

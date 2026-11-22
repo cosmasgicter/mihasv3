@@ -152,15 +152,53 @@ def _apply_script(name: str) -> None:
             cursor.execute(statement)
 
 
+def _drop_canonical_assignment_check() -> None:
+    """Put this test's database back to before task 3.2, as far as the CHECK goes.
+
+    The test database is built from the real schema plus every script, so
+    ``chk_applications_canonical_assignment`` is already there and validated,
+    and it refuses the unresolved, unquarantined non-draft rows these tests
+    start from. Dropping it inside the test's transaction (rolled back with the
+    test) restores the pre-3.2 state; the expand script re-adds it NOT VALID, as
+    it does on a real pre-3.2 database (Spec B task 6.5).
+    """
+    with connection.cursor() as cursor:
+        # Earlier fixture INSERTs in this transaction may have queued deferred
+        # foreign-key checks, and Postgres refuses ALTER TABLE while they are
+        # pending; run them now, as ``_apply_script`` does.
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        cursor.execute(
+            "ALTER TABLE applications DROP CONSTRAINT IF EXISTS chk_applications_canonical_assignment"
+        )
+
+
+def _drop_remediation_objects() -> None:
+    """Put this test's database back to before task 3.2: no ledger, no quarantine column, no CHECK.
+
+    Inside the test's transaction, so the test's rollback restores them
+    (Spec B task 6.5). Use it only in a test that does not touch Application
+    through the ORM afterwards, since the model maps ``assignment_quarantined``.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE applications DROP COLUMN assignment_quarantined CASCADE")
+        cursor.execute("DROP TABLE canonical_assignment_exceptions")
+
+
 def _legacy_app(*, institution, canonical_program, offering, intake, student,
                 status, program_str, institution_str, intake_str):
-    """A pre-migration legacy application: NULL canonical IDs, display strings set."""
+    """A pre-migration legacy application: NULL canonical IDs, display strings set.
+
+    Unquarantined and with no ledger entry, the state before the task 3.2
+    backfill; the CHECK that refuses it is dropped first.
+    """
     from apps.applications.models import Application
     from tests.tenant_fixtures import build_application
 
+    _drop_canonical_assignment_check()
     app = build_application(
         student=student, institution=institution, canonical_program=canonical_program,
         offering=offering, intake=intake, with_canonical_ids=False, status=status,
+        assignment_quarantined=False,
     )
     Application.objects.filter(id=app.id).update(
         program=program_str, institution=institution_str, intake=intake_str
@@ -381,6 +419,8 @@ def test_release_gate_skips_when_remediation_absent():
 
     from django.core.management import call_command
 
+    _drop_remediation_objects()
+
     out = StringIO()
     call_command("schema_manifest", verify_canonical_assignment=True, stdout=out, stderr=out)
     assert "SKIP" in out.getvalue()
@@ -392,6 +432,8 @@ def test_release_gate_require_applied_fails_when_absent():
     from io import StringIO
 
     from django.core.management import call_command
+
+    _drop_remediation_objects()
 
     out = StringIO()
     with pytest.raises(SystemExit) as exc:

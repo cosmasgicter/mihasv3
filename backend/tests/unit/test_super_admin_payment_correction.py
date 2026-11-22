@@ -41,6 +41,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.accounts.authentication import JWTUser
 from apps.documents.payment_admin_views import SuperAdminPaymentCorrectionView
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +86,7 @@ def seed_payment_and_super_admin(db):
     admin = _make_profile("admin")
     super_admin = _make_profile("super_admin")
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=(
             f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"

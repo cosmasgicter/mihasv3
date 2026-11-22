@@ -443,13 +443,15 @@ class TestRateLimit:
         throttle = PublicTrackingFailureThrottle()
         client = APIClient()
         self._exhaust(client, attempts=throttle.num_requests)
-        AuditLog.objects.all().delete()
+        # audit_logs is append-only in the real schema (prevent_audit_logs_modification),
+        # so the rows already there are set aside instead of deleted (Spec B task 6.5).
+        earlier_audit_ids = list(AuditLog.objects.values_list("id", flat=True))
 
         client.get(TRACK_URL, {"code": tracking_secret.build_code("77777777", "0" * 20)})
 
         outcomes = [
             row.changes.get("outcome")
-            for row in AuditLog.objects.filter(action="application.tracking_attempted")
+            for row in AuditLog.objects.exclude(id__in=earlier_audit_ids).filter(action="application.tracking_attempted")
         ]
         assert "rate_limited" in outcomes
 
@@ -541,11 +543,13 @@ class TestHostIsolation:
         world_a, world_b = build_two_tenant_worlds(application_status="submitted")
         self._activate(world_a.institution, "apply.school-a.example")
         code_b = _issue(world_b.application)
-        AuditLog.objects.all().delete()
+        # audit_logs is append-only in the real schema (prevent_audit_logs_modification),
+        # so the rows already there are set aside instead of deleted (Spec B task 6.5).
+        earlier_audit_ids = list(AuditLog.objects.values_list("id", flat=True))
 
         APIClient().get(TRACK_URL, {"code": code_b}, HTTP_HOST="apply.school-a.example")
 
-        rows = list(AuditLog.objects.filter(action="application.tracking_attempted"))
+        rows = list(AuditLog.objects.exclude(id__in=earlier_audit_ids).filter(action="application.tracking_attempted"))
         assert [row.changes.get("outcome") for row in rows] == ["host_mismatch"]
         assert rows[0].changes.get("host_bound") is True
         # The refused application's identity is not recorded on a denial.
@@ -722,11 +726,13 @@ class TestContract:
         world = build_tenant_world(application_status="submitted")
         code = _issue(world.application)
         selector, verifier = tracking_secret.parse(code)
-        AuditLog.objects.all().delete()
+        # audit_logs is append-only in the real schema (prevent_audit_logs_modification),
+        # so the rows already there are set aside instead of deleted (Spec B task 6.5).
+        earlier_audit_ids = list(AuditLog.objects.values_list("id", flat=True))
 
         APIClient().get(TRACK_URL, {"code": code})
 
-        rows = list(AuditLog.objects.filter(action="application.tracking_attempted"))
+        rows = list(AuditLog.objects.exclude(id__in=earlier_audit_ids).filter(action="application.tracking_attempted"))
         assert len(rows) == 1
         assert rows[0].changes.get("outcome") == "disclosed"
         assert str(rows[0].entity_id) == str(world.application.id)
@@ -737,13 +743,15 @@ class TestContract:
     def test_the_audit_redacts_the_caller_network_identity(self):
         world = build_tenant_world(application_status="submitted")
         code = _issue(world.application)
-        AuditLog.objects.all().delete()
+        # audit_logs is append-only in the real schema (prevent_audit_logs_modification),
+        # so the rows already there are set aside instead of deleted (Spec B task 6.5).
+        earlier_audit_ids = list(AuditLog.objects.values_list("id", flat=True))
 
         APIClient(REMOTE_ADDR="203.0.113.42").get(
             TRACK_URL, {"code": code}, HTTP_USER_AGENT="probe/1.0"
         )
 
-        row = AuditLog.objects.get(action="application.tracking_attempted")
+        row = AuditLog.objects.exclude(id__in=earlier_audit_ids).get(action="application.tracking_attempted")
         assert row.ip_address != "203.0.113.42"
         assert row.user_agent != "probe/1.0"
         assert len(row.ip_address or "") == 64  # SHA-256 hex
@@ -851,11 +859,13 @@ class TestShareLink:
 
     def test_issuing_is_audited_without_the_token(self):
         world = build_tenant_world(application_status="submitted")
-        AuditLog.objects.all().delete()
+        # audit_logs is append-only in the real schema (prevent_audit_logs_modification),
+        # so the rows already there are set aside instead of deleted (Spec B task 6.5).
+        earlier_audit_ids = list(AuditLog.objects.values_list("id", flat=True))
 
         data = _client_for(world.student).post(link_url(world.application.id)).data["data"]
 
-        row = AuditLog.objects.get(action="application.tracking_link_issued")
+        row = AuditLog.objects.exclude(id__in=earlier_audit_ids).get(action="application.tracking_link_issued")
         assert str(row.entity_id) == str(world.application.id)
         assert data["code"] not in str(row.changes)
         assert row.changes.get("replaced_previous") is False

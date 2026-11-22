@@ -83,7 +83,7 @@ def seed_applicant(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{suffix.upper()}",
         user=profile,
@@ -343,6 +343,7 @@ from apps.documents.webhook_processor import (
     WebhookProcessor,
     canonical_json,
 )
+from tests.tenant_fixtures import create_legacy_application
 
 
 def _ok_successful_payload(payment) -> dict:

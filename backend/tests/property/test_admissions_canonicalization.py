@@ -31,6 +31,7 @@ from apps.applications.identifier_resolver import (  # noqa: E402
     ResolvedIdentifier,
 )
 from apps.applications.models import Application  # noqa: E402
+from tests.tenant_fixtures import create_legacy_application
 
 # ---------------------------------------------------------------------------
 # Strategies
@@ -1783,7 +1784,7 @@ def _seed_projection_probe(amount):
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{token.upper()}",
         user=profile,

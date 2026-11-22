@@ -91,7 +91,7 @@ def _create_application(profile):
     from apps.applications.models import Application
 
     now = timezone.now()
-    return Application.objects.create(
+    return create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,
@@ -426,6 +426,7 @@ def test_expire_stale_honours_batch_cap(seed_owner):
 
 
 from unittest.mock import patch  # noqa: E402
+from tests.tenant_fixtures import create_legacy_application
 
 
 @pytest.fixture

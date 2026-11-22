@@ -41,6 +41,9 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
+from tests.tenant_fixtures import user_triggers_disabled
+from datetime import timedelta
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +90,7 @@ def seed_applicant(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,
@@ -210,7 +213,13 @@ def test_force_approve_rejects_when_successful_payment_exists(seed_applicant):
 
     payment = _make_pending_payment(app, profile)
     payment.status = "successful"
-    payment.save(update_fields=["status"])
+    # Written with the user triggers off and an hour back, so a re-save by
+    # force_approve would show: on the real schema the payments BEFORE UPDATE
+    # trigger sets updated_at = now(), which is fixed for the test transaction
+    # (Spec B task 6.5).
+    payment.updated_at = timezone.now() - timedelta(hours=1)
+    with user_triggers_disabled():
+        payment.save(update_fields=["status", "updated_at"])
 
     pre_metadata = dict(payment.metadata or {})
     pre_updated_at = payment.updated_at

@@ -34,6 +34,7 @@ from apps.applications.assignment_resolution import (
 from apps.catalog.models import CourseRequirement, InstitutionRequiredDocument
 from apps.catalog.services import OfferingAssignmentError
 from tests.tenant_fixtures import build_tenant_world
+from tests.tenant_fixtures import build_subject
 
 pytestmark = pytest.mark.django_db
 
@@ -151,7 +152,9 @@ class TestResolveEligibilityRules:
         world = build_tenant_world(with_application=False)
         from apps.catalog.models import Subject
 
-        subject = Subject.objects.create(id=uuid.uuid4(), name="Mathematics", code="MATH")
+        # The seeded catalogue row: subjects.code is unique and the real schema seeds
+        # MATH (2026_07_25_01_canonical_subject_catalog.sql), Spec B task 6.5.
+        subject = build_subject(name="Mathematics", code="MATH")
         CourseRequirement.objects.create(
             id=uuid.uuid4(),
             program=world.offering,

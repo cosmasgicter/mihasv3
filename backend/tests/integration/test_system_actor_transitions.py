@@ -22,6 +22,7 @@ import pytest
 from django.utils import timezone
 
 from apps.applications.services import SYSTEM_ACTOR_ID
+from tests.tenant_fixtures import canonical_assignment
 
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -77,12 +78,19 @@ def _make_application(
     program: str = "Diploma in Nursing",
     intake: str = "January 2026",
 ):
-    """Build a real Application row with a configurable updated_at age."""
+    """Build a real Application row with a configurable updated_at age.
+
+    With its four canonical ids, as every application has been since the
+    canonical routing: the real schema refuses a row without them once it
+    leaves ``draft`` (Spec B task 6.5). ``updated_at`` is written at INSERT,
+    which the real schema's BEFORE UPDATE trigger does not touch.
+    """
     from apps.applications.models import Application
 
     now = timezone.now()
     updated_at = now - timedelta(days=days_old)
     return Application.objects.create(
+        **canonical_assignment(),
         id=uuid.uuid4(),
         application_number=f"TEST{now.year}{uuid.uuid4().hex[:5].upper()}",
         user=student_profile,

@@ -51,6 +51,7 @@ from apps.catalog.tenant_audit_service import (
     TenantAuditService,
 )
 from apps.common.models import AuditLog
+from tests.tenant_fixtures import build_profile
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +252,7 @@ class TestConfigChangeRedaction:
             verb=verb,
             entity_id=institution_id,
             institution_id=institution_id,
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="super_admin",
             metadata=_pii_bearing_contact_block(),
         )
@@ -378,7 +379,7 @@ class TestScopeDeniedRedaction:
         TenantAuditService.record_scope_denied(
             resource_type="application",
             resource_id=uuid.uuid4(),
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="admin",
         )
         row = _latest(ACTION_SCOPE_DENIED)

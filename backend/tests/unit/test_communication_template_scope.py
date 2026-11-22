@@ -42,6 +42,7 @@ from rest_framework.test import APIClient
 from apps.accounts.authentication import JWTUser
 from apps.common.models import CommunicationTemplate
 from tests.tenant_fixtures import build_profile, build_tenant_world
+from tests.tenant_fixtures import build_institution
 
 # Path to the migration that introduces the tenant columns + index.
 _MIGRATION_SQL = (
@@ -213,7 +214,9 @@ class TestTemplateListScope:
         world = build_tenant_world()
         _make_template(key="application_submitted", institution_id=world.institution.id)
         _make_template(key="application_submitted", institution_id=None)
-        other_id = uuid.uuid4()
+        # A real other school: communication_templates.institution_id has a foreign
+        # key in the real schema (fk_comm_templates_institution), Spec B task 6.5.
+        other_id = build_institution().id
         _make_template(key="acceptance", institution_id=other_id)
 
         super_admin = build_profile(role="super_admin")
@@ -234,7 +237,9 @@ class TestTemplateListScope:
         mine = _make_template(
             key="application_submitted", institution_id=world.institution.id
         )
-        other_id = uuid.uuid4()
+        # A real other school: communication_templates.institution_id has a foreign
+        # key in the real schema (fk_comm_templates_institution), Spec B task 6.5.
+        other_id = build_institution().id
         _make_template(key="application_submitted", institution_id=other_id)
         _make_template(key="application_submitted", institution_id=None)
 
@@ -317,7 +322,9 @@ class TestTemplateUpdateScope:
         """R14.9: a School_Staff member updating another institution's template
         is rejected with 403 ``OUT_OF_SCOPE`` and the row is unchanged."""
         world = build_tenant_world(staff_role="admin")  # staff assigned here
-        other_id = uuid.uuid4()
+        # A real other school: communication_templates.institution_id has a foreign
+        # key in the real schema (fk_comm_templates_institution), Spec B task 6.5.
+        other_id = build_institution().id
         template = _make_template(
             key="application_submitted",
             institution_id=other_id,

@@ -28,12 +28,15 @@ only need the pytest-django ``db`` fixture (or ``@pytest.mark.django_db``).
 
 from __future__ import annotations
 
+import json
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from django.db import connection, transaction
 from django.utils import timezone
 
 from apps.accounts.models import Profile
@@ -270,6 +273,126 @@ def build_program_intake(
     return ProgramIntake.objects.create(**defaults)
 
 
+_CANONICAL_ASSIGNMENT_PAIRS = (
+    ("institution_ref", "institution_ref_id"),
+    ("canonical_program", "canonical_program_id"),
+    ("program_offering", "program_offering_id"),
+    ("intake_ref", "intake_ref_id"),
+)
+
+
+def _fully_assigned(fields: dict[str, Any]) -> bool:
+    return all(
+        fields.get(obj) is not None or fields.get(attr) is not None
+        for obj, attr in _CANONICAL_ASSIGNMENT_PAIRS
+    )
+
+
+def record_assignment_exception(application: Application, reason_code: str | None = None) -> None:
+    """Give a quarantined ``applications`` row its open ledger entry.
+
+    The admissions-v2 task 3.2 invariants want an open
+    ``canonical_assignment_exceptions`` row for every quarantined application
+    (``quarantined_without_ledger`` must be 0). ``no_offering_match`` is what the
+    remediation backfill records for a legacy row whose display strings match no
+    offering. Idempotent.
+    """
+    from apps.common.canonical_assignment import NO_OFFERING_MATCH, removal_path_for
+
+    code = reason_code or NO_OFFERING_MATCH
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO canonical_assignment_exceptions "
+            "(application_id, reason_code, details, removal_path) "
+            "VALUES (%s, %s, %s::jsonb, %s) "
+            "ON CONFLICT (application_id, reason_code) DO NOTHING",
+            [str(application.id), code, json.dumps({"source": "test fixture"}), removal_path_for(code)],
+        )
+
+
+def create_legacy_application(**fields: Any) -> Application:
+    """``Application.objects.create`` for a row that may lack canonical ids, in a state the real schema allows.
+
+    Since admissions-v2 task 3.2 the schema refuses a non-draft application
+    that lacks any of its four canonical ids unless the row is quarantined
+    (``chk_applications_canonical_assignment``). Every such row in a real
+    database is quarantined, with an open ledger entry, so this builder creates
+    it that way. A draft, or a fully assigned row, is created as given. Product
+    code does not branch on the quarantine flag, so the row behaves exactly as
+    the same row did on the model-built test database (Spec B task 6.5).
+    """
+    if fields.get("status", "draft") != "draft" and not _fully_assigned(fields):
+        fields.setdefault("assignment_quarantined", True)
+    application = Application.objects.create(**fields)
+    if application.assignment_quarantined:
+        record_assignment_exception(application)
+    if fields.get("status") == "submitted" and "submitted_at" in fields:
+        # The real schema's INSERT trigger sets submitted_at = now() on a
+        # submitted row; put back the moment the fixture asked for.
+        with user_triggers_disabled():
+            Application.objects.filter(pk=application.pk).update(submitted_at=fields["submitted_at"])
+        application.submitted_at = fields["submitted_at"]
+    return application
+
+
+def quarantine_unassigned(application: Application, **changes: Any) -> Application:
+    """Apply ``changes`` that leave a non-draft row without a canonical id, quarantining it as the real schema requires.
+
+    For a fixture that turns an assigned row into a legacy one (for example
+    ``intake_ref=None``) or moves a legacy draft out of ``draft``. One UPDATE,
+    so the CHECK sees the flag and the change together; then the ledger entry.
+    """
+    Application.objects.filter(pk=application.pk).update(assignment_quarantined=True, **changes)
+    record_assignment_exception(application)
+    application.refresh_from_db()
+    return application
+
+
+def canonical_assignment(*, suffix: str | None = None) -> dict[str, Any]:
+    """A fresh school, canonical program, offering and intake, as ``Application`` keyword arguments.
+
+    For a fixture whose application stands for an ordinary row: since the
+    canonical routing every application is created with its four canonical ids,
+    and the real schema needs them before the row may leave ``draft``.
+    """
+    sfx = suffix or _suffix()
+    institution = build_institution(suffix=sfx)
+    canonical = build_canonical_program(suffix=sfx)
+    offering = build_offering(institution=institution, canonical_program=canonical, suffix=sfx)
+    intake = build_intake(suffix=sfx)
+    return {
+        "institution_ref": institution,
+        "canonical_program": canonical,
+        "program_offering": offering,
+        "intake_ref": intake,
+    }
+
+
+@contextmanager
+def user_triggers_disabled():
+    """Run a fixture step with the user triggers off, then turn them back on.
+
+    The real schema carries BEFORE triggers that overwrite timestamps: every
+    UPDATE of ``applications`` and ``payments`` sets ``updated_at = now()``, and
+    inserting or moving a row into ``submitted`` sets ``submitted_at = now()``.
+    A fixture that stands for an older row (submitted 30 days ago and not
+    touched since) writes those values here. Setup only: the code under test
+    runs with the triggers on.
+
+    ``session_replication_role = replica`` skips the user triggers for this
+    session and takes no table lock, so tests that write from other connections
+    are not blocked. It also skips foreign-key checks, so write only timestamps
+    and statuses inside the block. It needs a superuser, which every local and
+    CI test database has.
+    """
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL session_replication_role = replica")
+        yield
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL session_replication_role = origin")
+
+
 def build_application(
     *,
     student: Profile,
@@ -287,7 +410,8 @@ def build_application(
     When ``with_canonical_ids`` is True (the default), the four canonical FK
     columns are populated; the legacy string snapshots are always written so
     legacy-fallback read paths can be exercised too. Set
-    ``with_canonical_ids=False`` to model a pre-migration legacy row.
+    ``with_canonical_ids=False`` to model a pre-migration legacy row; a non-draft
+    one is quarantined with its ledger entry (``create_legacy_application``).
     """
     sfx = suffix or _suffix()
     now = timezone.now()
@@ -325,7 +449,9 @@ def build_application(
             }
         )
     defaults.update(overrides)
-    return Application.objects.create(**defaults)
+    # A row missing a canonical id (a legacy row, or an override that clears one)
+    # is quarantined when it is not a draft, as the real schema requires.
+    return create_legacy_application(**defaults)
 
 
 def grant_tenant_permissions(world, permissions) -> Profile:
@@ -751,7 +877,14 @@ DEFAULT_GRADE_SUBJECT_NAMES: tuple[str, ...] = (
 
 
 def build_subject(*, name: str | None = None, suffix: str | None = None, is_active: bool = True, **overrides: Any) -> Subject:
-    """Persist one canonical ``subjects`` row."""
+    """Persist one canonical ``subjects`` row, or reuse the catalogue row with that code.
+
+    The real schema seeds the canonical ECZ catalogue
+    (``backend/scripts/2026_07_25_01_canonical_subject_catalog.sql``) and
+    ``subjects.code`` is unique. A test that names a catalogue code (``MATH``,
+    ``BIO``, ...) gets that row, with the fields the test passed applied inside
+    its own transaction; any other code creates a row as before (Spec B task 6.5).
+    """
     sfx = suffix or _suffix()
     defaults: dict[str, Any] = {
         "id": uuid.uuid4(),
@@ -764,7 +897,19 @@ def build_subject(*, name: str | None = None, suffix: str | None = None, is_acti
         "created_at": timezone.now(),
     }
     defaults.update(overrides)
-    return Subject.objects.create(**defaults)
+    existing = Subject.objects.filter(code=defaults["code"]).first()
+    if existing is None:
+        return Subject.objects.create(**defaults)
+    requested = {"is_active": is_active, **overrides}
+    if name is not None:
+        requested["name"] = name
+    requested.pop("code", None)
+    requested.pop("id", None)
+    for field, value in requested.items():
+        setattr(existing, field, value)
+    if requested:
+        existing.save(update_fields=list(requested))
+    return existing
 
 
 def build_grades(

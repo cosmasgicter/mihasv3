@@ -25,6 +25,7 @@ from apps.documents.payment_phase import (
     derive_payment_phase,
     phase_ui_timeout_seconds,
 )
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ===========================================================================
@@ -156,7 +157,7 @@ def _seed_payment(*, status: str, provider_initiation: dict | None):
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{token.upper()}",
         user=profile,

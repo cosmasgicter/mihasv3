@@ -68,6 +68,7 @@ from apps.catalog.tenant_audit_service import (
 )
 from apps.common.audit_network import hash_network_value
 from apps.common.models import AuditLog
+from tests.tenant_fixtures import build_profile
 
 
 # ≥100 examples; deadline relaxed for DB-backed writes; the function-scoped
@@ -356,7 +357,7 @@ class TestAuditEventEmittedAndWellFormed:
         """A single tenant-sensitive emit writes exactly one well-formed,
         PII-free ``audit_logs`` row with hashed network context."""
         metadata, raw_secrets = payload
-        actor_id = uuid.uuid4()
+        actor_id = build_profile(role="admin").id
         institution_id = uuid.uuid4()
         entity_id = uuid.uuid4()
         request_id = uuid.uuid4().hex
@@ -437,7 +438,7 @@ class TestAuditEventShapeExamples:
         TenantAuditService.record_scope_denied(
             resource_type="payment",
             resource_id=uuid.uuid4(),
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="admin",
             request=request,
         )
@@ -459,7 +460,7 @@ class TestAuditEventShapeExamples:
             verb="updated",
             entity_id=institution_id,
             institution_id=institution_id,
-            actor_id=uuid.uuid4(),
+            actor_id=build_profile(role="admin").id,
             actor_role="super_admin",
             metadata={"phone": "+260971234567", "nrc_number": "123456/78/9", "note": "ok"},
             request=self._fake_request(),

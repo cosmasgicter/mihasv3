@@ -37,6 +37,10 @@ from decimal import Decimal
 import pytest
 from django.test import override_settings
 from django.utils import timezone
+from tests.tenant_fixtures import create_legacy_application
+from tests.tenant_fixtures import build_profile
+from tests.tenant_fixtures import user_triggers_disabled
+from datetime import timedelta
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +73,7 @@ def seed_applicant(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=profile,
@@ -132,8 +136,13 @@ def _reset_payment_status(payment, status: str) -> None:
     so this helper is safe.
     """
     payment.status = status
-    payment.updated_at = timezone.now()
-    payment.save(update_fields=["status", "updated_at"])
+    # An hour back, written with the user triggers off. On the real schema a
+    # BEFORE UPDATE trigger sets payments.updated_at = now(), and now() is fixed
+    # for the whole test transaction, so if this fixture's value were now() too a
+    # re-save by the code under test could not change it (Spec B task 6.5).
+    payment.updated_at = timezone.now() - timedelta(hours=1)
+    with user_triggers_disabled():
+        payment.save(update_fields=["status", "updated_at"])
 
 
 def _latest_audit_for(entity_id):
@@ -240,7 +249,7 @@ def test_allowed_transition_persists_status_and_writes_audit(
         "lencoReference": f"LENCO-{uuid.uuid4().hex[:12].upper()}",
     } if target_status == "successful" else None
 
-    actor = uuid.uuid4()
+    actor = build_profile(role="admin").id
     service = PaymentService()
     service._transition(
         payment,
@@ -307,7 +316,7 @@ def test_blocked_transition_is_noop_and_writes_block_audit(
         payment,
         target_status,
         source=source,
-        actor=uuid.uuid4(),
+        actor=build_profile(role="admin").id,
         provider_data={
             "amount": "153.00",
             "currency": "ZMW",
@@ -411,7 +420,7 @@ def test_successful_transition_syncs_application_payment_status_atomically(
             payment,
             target_status,
             source=source,
-            actor=uuid.uuid4(),
+            actor=build_profile(role="admin").id,
             provider_data=provider_data,
         )
 
@@ -516,7 +525,7 @@ def test_integrity_gate_blocks_mismatched_successful_transition(
         payment,
         "successful",
         source=source,
-        actor=uuid.uuid4(),
+        actor=build_profile(role="admin").id,
         provider_data=provider_data,
     )
 

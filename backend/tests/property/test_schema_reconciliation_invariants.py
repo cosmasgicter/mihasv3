@@ -124,13 +124,14 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
     sees a clean ``payments`` table modulo whatever rows the outer
     pytest-django fixture has already prepared.
 
-    The synthetic rows use ``gen_random_uuid()`` for ``application_id``
-    and ``user_id`` even though those columns carry FKs to
-    ``applications`` and ``profiles``. This is safe because the FK
-    constraints are declared ``DEFERRABLE INITIALLY DEFERRED`` (see
-    ``backend/scripts/00_full_schema.sql``), so the constraints are
-    checked at commit time only — and we always roll back, so they
-    are never checked.
+    The synthetic rows reference real ``profiles`` and ``applications``
+    rows, one application per payment (``uq_payments_one_active_per_application``
+    allows one pending payment per application). They used
+    ``gen_random_uuid()`` until Spec B task 6.5: that relied on the
+    model-built test database's ``DEFERRABLE INITIALLY DEFERRED`` foreign keys,
+    and the real schema's ``payments_user_id_fkey`` and
+    ``payments_application_id_fkey`` are checked at once. The parents are
+    created inside the same rolled-back block.
 
     **Validates: Requirements 3.3, 8.5**
     """
@@ -150,7 +151,20 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
                 # are populated with deterministic placeholders; the
                 # nullable ``metadata`` is set to an empty jsonb object
                 # so the simulated UPDATE's WHERE clause matches.
-                for _ in range(batch_size):
+                from tests.tenant_fixtures import build_application, build_tenant_world
+
+                world = build_tenant_world(with_application=False)
+                parents = [
+                    build_application(
+                        student=world.student,
+                        institution=world.institution,
+                        canonical_program=world.canonical_program,
+                        offering=world.offering,
+                        intake=world.intake,
+                    )
+                    for _ in range(batch_size)
+                ]
+                for parent in parents:
                     cur.execute(
                         """
                         -- `application_quarantined` is NOT NULL with a
@@ -174,8 +188,8 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
                             created_at
                         ) VALUES (
                             gen_random_uuid(),
-                            gen_random_uuid(),
-                            gen_random_uuid(),
+                            %s,
+                            %s,
                             0,
                             'ZMW',
                             'pending',
@@ -184,7 +198,8 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
                             now()
                         )
                         RETURNING id;
-                        """
+                        """,
+                        [str(parent.id), str(world.student.id)],
                     )
                     inserted_ids.append(str(cur.fetchone()[0]))
 

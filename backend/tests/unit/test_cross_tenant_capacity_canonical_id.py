@@ -55,6 +55,7 @@ from apps.accounts.authentication import JWTUser
 from apps.applications.models import Application
 from apps.catalog.models import AcademicCalendarEvent, Intake
 from tests.tenant_fixtures import build_tenant_world
+from tests.tenant_fixtures import quarantine_unassigned
 
 # Deliberately different so a wrong row is observable rather than merely
 # possible (the technique task 13.2 §2 used to make GATE-13.2-01 visible).
@@ -165,7 +166,9 @@ class TestStaffApplicationReadCapacity:
     def test_legacy_row_without_canonical_intake_publishes_no_capacity(self, shared_name_worlds):
         """Fail closed: no canonical intake id → no capacity, not a name lookup."""
         world_a, _world_b = shared_name_worlds
-        Application.objects.filter(id=world_a.application.id).update(intake_ref=None)
+        # A non-draft row without its canonical intake exists only quarantined in
+        # the real schema (chk_applications_canonical_assignment), Spec B task 6.5.
+        quarantine_unassigned(world_a.application, intake_ref=None)
         client = _staff_client(world_a)
 
         response = client.get(f"/api/v1/applications/{world_a.application.id}/")

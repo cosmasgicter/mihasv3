@@ -27,11 +27,10 @@ PASSWORD = "Sjr-seed-unit-0nly!"
 ACTION = "tenant.membership.permissions_seeded"
 
 
-@pytest.fixture(autouse=True)
-def _leave_no_seed_events():
-    """audit_logs is unmanaged and not flushed between tests; other tests count these events."""
-    yield
-    AuditLog.objects.filter(action=ACTION).delete()
+# No clean-up fixture: these tests are transactional, and since Spec B task 6.3
+# every unmanaged table, audit_logs included, is truncated after each
+# transactional test. The DELETE this file used to run is refused by the real
+# schema (audit_logs is append-only: prevent_audit_logs_modification), task 6.5.
 
 
 def _run(institution, email, *extra, stdout=None):

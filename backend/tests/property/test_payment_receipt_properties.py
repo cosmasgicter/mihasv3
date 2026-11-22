@@ -462,7 +462,7 @@ def seed_applicant(db):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{suffix.upper()}",
         user=profile,
@@ -619,6 +619,7 @@ def test_property_12_provider_uncertainty_keeps_pending(seed_applicant, behavior
 
 from django.db import connection as _p6_connection  # noqa: E402
 from django.db import transaction as _pg_transaction  # noqa: E402
+from tests.tenant_fixtures import create_legacy_application
 
 
 def _require_postgres_or_skip() -> None:
@@ -696,7 +697,7 @@ def _p6_seed_applicant_row(suffix_prefix: str):
         updated_at=now,
     )
 
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{suffix.upper()}",
         user=profile,

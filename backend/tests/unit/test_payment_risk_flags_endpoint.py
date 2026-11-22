@@ -44,6 +44,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.accounts.authentication import JWTUser
 from apps.documents.risk_views import RiskFlagsListView
+from tests.tenant_fixtures import create_legacy_application
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +100,7 @@ def seed_risk_flag_payments(db):
     super_admin = _make_profile("super_admin")
 
     def _make_application(suffix: str) -> Application:
-        return Application.objects.create(
+        return create_legacy_application(
             id=uuid.uuid4(),
             application_number=(
                 f"APP-{now:%Y%m%d}-{suffix}{uuid.uuid4().hex[:6].upper()}"
@@ -649,7 +650,7 @@ def test_risk_flag_details_pii_is_redacted_in_response(db):
         created_at=now,
         updated_at=now,
     )
-    application = Application.objects.create(
+    application = create_legacy_application(
         id=uuid.uuid4(),
         application_number=f"APP-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}",
         user=student,

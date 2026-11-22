@@ -76,6 +76,12 @@ def _u() -> str:
     return str(uuid.uuid4())
 
 
+def _offering_and_intake_ids() -> tuple[str, str]:
+    """Ids of a real offering and a real intake, for the program_intakes rows."""
+    offering = build_offering(institution=build_institution(), canonical_program=build_canonical_program())
+    return str(offering.id), str(build_intake().id)
+
+
 # ---------------------------------------------------------------------------
 # Always-on: script hygiene (idempotent + additive-only-lint clean)
 # ---------------------------------------------------------------------------
@@ -204,16 +210,20 @@ class TestConstraintRejections:
     def test_program_intake_duplicate_pair_rejected(self):
         from apps.catalog.models import ProgramIntake
 
-        # ProgramIntake FKs are db_constraint=False, so raw ids need no parent.
-        p, i = _u(), _u()
+        # Real parents: the real schema has program_intakes_program_id_fkey and
+        # program_intakes_intake_id_fkey (Spec B task 6.5), whatever the model's
+        # db_constraint says.
+        p, i = _offering_and_intake_ids()
         ProgramIntake.objects.create(id=_u(), program_id=p, intake_id=i, is_active=True)
         _expect_ie(lambda: ProgramIntake.objects.create(id=_u(), program_id=p, intake_id=i, is_active=True))
 
     def test_negative_capacity_counters_rejected(self):
         from apps.catalog.models import Intake, ProgramIntake
 
-        _expect_ie(lambda: ProgramIntake.objects.create(id=_u(), program_id=_u(), intake_id=_u(), max_capacity=-1))
-        _expect_ie(lambda: ProgramIntake.objects.create(id=_u(), program_id=_u(), intake_id=_u(), current_enrollment=-1))
+        # Real parents, so the refusal is the CHECK and not a foreign key (Spec B task 6.5).
+        p, i = _offering_and_intake_ids()
+        _expect_ie(lambda: ProgramIntake.objects.create(id=_u(), program_id=p, intake_id=i, max_capacity=-1))
+        _expect_ie(lambda: ProgramIntake.objects.create(id=_u(), program_id=p, intake_id=i, current_enrollment=-1))
         _expect_ie(lambda: Intake.objects.create(id=_u(), name="x", max_capacity=-1))
         # NULL capacity (unconfigured) is allowed.
         Intake.objects.create(id=_u(), name="ok", max_capacity=None)
@@ -288,7 +298,11 @@ class TestConstraintRejections:
             assert cur.fetchone() is None
         # Same key, one platform + one institution row — allowed now.
         CommunicationTemplate.objects.create(id=_u(), template_key="shared", institution_id=None, version=1, is_active=True)
-        CommunicationTemplate.objects.create(id=_u(), template_key="shared", institution_id=_u(), version=1, is_active=True)
+        # A real school: communication_templates.institution_id has a foreign key
+        # in the real schema (fk_comm_templates_institution), Spec B task 6.5.
+        CommunicationTemplate.objects.create(
+            id=_u(), template_key="shared", institution_id=build_institution().id, version=1, is_active=True
+        )
 
     def test_waitlist_position_canonical_only(self):
         from apps.applications.models import Application
@@ -367,8 +381,9 @@ class TestConcurrentRaces:
         return successes[0], conflicts[0], errors
 
     def test_concurrent_duplicate_program_intake_link(self):
-        # program_intakes FKs are db_constraint=False → raw ids need no parents.
-        p, i = _u(), _u()
+        # Real parents, committed before the race: the real schema has foreign keys
+        # on program_intakes (Spec B task 6.5).
+        p, i = _offering_and_intake_ids()
 
         def factory(_idx):
             return (
@@ -396,6 +411,7 @@ class TestConcurrentRaces:
         workers = 8
         students = [build_profile(role="student") for _ in range(workers)]
         off, ino = str(offering.id), str(intake.id)
+        inst, canon = str(institution.id), str(canonical.id)
         now_iso = timezone.now().date().isoformat()
 
         def factory(idx):
@@ -403,10 +419,13 @@ class TestConcurrentRaces:
             appno = f"APP-RACE-{uuid.uuid4().hex[:10].upper()}"
             trk = f"TRK-{uuid.uuid4().hex[:12].upper()}"
             return (
-                "INSERT INTO applications (id, program_offering_id, intake_id, waitlist_position, status, "
+                # All four canonical ids: the real schema refuses a non-draft row
+                # without them (chk_applications_canonical_assignment), Spec B task 6.5.
+                "INSERT INTO applications (id, institution_id, program_id, program_offering_id, intake_id, "
+                "waitlist_position, status, "
                 "application_number, public_tracking_code, user_id, full_name, date_of_birth, sex, phone, email, "
                 "residence_town, program, intake, institution, version, is_late_submission, assignment_version) "
-                f"VALUES ('{_u()}', '{off}', '{ino}', 1, 'waitlisted', '{appno}', '{trk}', '{student_id}', "
+                f"VALUES ('{_u()}', '{inst}', '{canon}', '{off}', '{ino}', 1, 'waitlisted', '{appno}', '{trk}', '{student_id}', "
                 f"'Racer', '{now_iso}', 'Female', '+260970000001', 'r@example.com', 'Lusaka', 'p', 'i', 'inst', 1, false, 1)"
             )
 
