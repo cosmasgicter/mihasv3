@@ -4,6 +4,8 @@ import uuid
 
 from django.db import models
 
+from apps.common.model_fields import FixedLengthCharField
+
 
 class AuditLog(models.Model):
     """Maps to 'audit_logs' table.
@@ -45,7 +47,8 @@ class IdempotencyKey(models.Model):
     actor_id = models.UUIDField()
     method = models.CharField(max_length=10)
     path = models.TextField()
-    request_hash = models.CharField(max_length=64)
+    # character(64) in the real schema (Spec B task 6.4); a SHA-256 hex digest.
+    request_hash = FixedLengthCharField(max_length=64)
     status = models.CharField(max_length=10, default=PENDING)
     response_status = models.SmallIntegerField(null=True, blank=True)
     response_body = models.JSONField(null=True, blank=True)
@@ -156,7 +159,7 @@ class EmailQueue(models.Model):
     html_body = models.TextField(null=True, blank=True)
     template_name = models.CharField(max_length=100, null=True, blank=True)
     template_data = models.JSONField(null=True, blank=True)
-    status = models.CharField(max_length=20, null=True, blank=True, default='pending')
+    status = models.CharField(max_length=20, blank=True, default='pending')  # NOT NULL in the real schema (Spec B task 6.4)
     priority = models.IntegerField(null=True, blank=True)
     retry_count = models.IntegerField(null=True, blank=True, default=0)
     max_retries = models.IntegerField(null=True, blank=True)
@@ -186,8 +189,9 @@ class OutboxEvent(models.Model):
     target_id = models.UUIDField(null=True, blank=True)
     idempotency_key = models.TextField(null=True, blank=True, unique=True)
     error_message = models.TextField(null=True, blank=True)
-    retry_count = models.IntegerField(null=True, blank=True, default=0)
-    created_at = models.DateTimeField(null=True, blank=True)
+    # NOT NULL in the real schema (Spec B task 6.4); every writer sets both.
+    retry_count = models.IntegerField(blank=True, default=0)
+    created_at = models.DateTimeField(blank=True)
     processed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

@@ -43,6 +43,17 @@ Optional flags (production-schema-reconciliation spec, Component 6):
     fails (shallow CI clones, missing ``git`` binary) and emits
     ``UNTRACKED_MIGRATION_SCRIPT: <filename> source=mtime`` instead.
     Implements R5.2 / R5.3.
+  * ``--check-types`` - also compare every ``managed = False`` model
+    field's column type and nullability with the database (Spec B task 6.4,
+    Requirement 7.3). The model side is the field's ``db_type`` on this
+    connection and its ``null``; the database side is ``format_type`` and
+    ``attnotnull``. Emits ``COLUMN_TYPE_DRIFT: <table>.<column> model=<type>
+    database=<type>`` and ``COLUMN_NULL_DRIFT: <table>.<column>
+    model=<nullable|not null> database=<nullable|not null>`` per difference and
+    contributes to the non-zero exit. Opt-in, so the boot-time invocation
+    (``backend/Dockerfile``) keeps its behaviour; the backend test session runs
+    it against the SQL-built database
+    (``tests/integration/test_sql_schema_matches_models.py``).
   * ``--commit-window-days`` - integer window (default ``7``) used by
     ``--check-migration-history-coverage`` to distinguish in-flight
     Migration_Scripts from stale ones. Files committed exactly at the
@@ -90,6 +101,7 @@ Success line shape (Requirement 5.6):
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -166,6 +178,90 @@ def _table_exists(table: str) -> bool:
             [table],
         )
         return cursor.fetchone() is not None
+
+
+# ---------------------------------------------------------------------------
+# Column type and nullability check (Spec B task 6.4, Requirement 7.3).
+# ---------------------------------------------------------------------------
+
+
+def _normalise_model_type(db_type: str) -> str:
+    """Spell a Django ``db_type`` the way PostgreSQL's ``format_type`` does."""
+    text = re.sub(r"\s+", " ", db_type.strip().lower())
+    array_suffix = ""
+    while text.endswith("[]"):
+        array_suffix += "[]"
+        text = text[:-2]
+    text = re.sub(r"^varchar\((\d+)\)$", r"character varying(\1)", text)
+    text = re.sub(r"^char\((\d+)\)$", r"character(\1)", text)
+    text = re.sub(r"^numeric\((\d+),\s*(\d+)\)$", r"numeric(\1,\2)", text)
+    text = {
+        "varchar": "character varying",
+        "timestamp": "timestamp without time zone",
+        "time": "time without time zone",
+        "serial": "integer",
+        "bigserial": "bigint",
+        "smallserial": "smallint",
+    }.get(text, text)
+    return text + array_suffix
+
+
+def _model_column_specs(model: type[Model]) -> dict[str, tuple[str, bool]]:
+    """``column -> (type, nullable)`` for every concrete field that has a column type."""
+    specs: dict[str, tuple[str, bool]] = {}
+    for field in model._meta.local_concrete_fields:
+        db_type = field.db_type(connection)
+        if db_type is None:
+            continue
+        specs[field.column] = (_normalise_model_type(db_type), bool(field.null))
+    return specs
+
+
+def _database_column_specs(table: str) -> dict[str, tuple[str, bool]]:
+    """``column -> (type, nullable)`` for ``table`` in the current schema. Postgres-only."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull
+            FROM pg_attribute a
+            JOIN pg_class c ON c.oid = a.attrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relname = %s
+              AND n.nspname = current_schema()
+              AND a.attnum > 0
+              AND NOT a.attisdropped
+            """,
+            [table],
+        )
+        return {name: (type_name, nullable) for name, type_name, nullable in cursor.fetchall()}
+
+
+def _find_column_type_drift(models: Iterable[type[Model]]) -> list[tuple[str, str, str, str]]:
+    """``(table.column, kind, model value, database value)`` per disagreement, sorted.
+
+    ``kind`` is ``type`` or ``null``. A column missing from the table is the
+    existing column check's finding, not this one's.
+    """
+    drift: list[tuple[str, str, str, str]] = []
+    for model in models:
+        table = model._meta.db_table
+        if not _table_exists(table):
+            continue
+        actual = _database_column_specs(table)
+        for column, (model_type, model_nullable) in _model_column_specs(model).items():
+            if column not in actual:
+                continue
+            db_type, db_nullable = actual[column]
+            if model_type != db_type:
+                drift.append((f"{table}.{column}", "type", model_type, db_type))
+            if model_nullable != db_nullable:
+                drift.append((
+                    f"{table}.{column}",
+                    "null",
+                    "nullable" if model_nullable else "not null",
+                    "nullable" if db_nullable else "not null",
+                ))
+    return sorted(drift)
 
 
 # ---------------------------------------------------------------------------
@@ -558,6 +654,17 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--check-types",
+            action="store_true",
+            default=False,
+            help=(
+                "Also compare every managed=False model field's column type and "
+                "nullability with the database. Postgres-only. Emits "
+                "COLUMN_TYPE_DRIFT / COLUMN_NULL_DRIFT lines and contributes to "
+                "the non-zero exit (Spec B task 6.4, Requirement 7.3)."
+            ),
+        )
+        parser.add_argument(
             "--commit-window-days",
             type=int,
             default=7,
@@ -574,6 +681,7 @@ class Command(BaseCommand):
         strict = options["strict"]
         check_fk_indexes = options["check_fk_indexes"]
         check_migration_history = options["check_migration_history_coverage"]
+        check_types = options.get("check_types", False)
         commit_window_days = options["commit_window_days"]
 
         models = list(_iter_unmanaged_models())
@@ -651,6 +759,10 @@ class Command(BaseCommand):
                 self._run_migration_history_coverage_check(commit_window_days)
             )
 
+        types_failed = False
+        if check_types:
+            types_failed = self._run_column_type_check(models)
+
         if missing_columns:
             self.stdout.write(self.style.ERROR(
                 f"Schema drift detected — {sum(len(v) for v in missing_columns.values())} "
@@ -670,7 +782,7 @@ class Command(BaseCommand):
         if missing_tables and strict:
             sys.exit(1)
 
-        if fk_failed or migration_history_failed:
+        if fk_failed or migration_history_failed or types_failed:
             sys.exit(1)
 
         # Success line shape is governed by Requirement 5.6:
@@ -698,6 +810,33 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(
                 f"No schema drift. Verified {checked} managed=False model(s)."
             ))
+
+    # -----------------------------------------------------------------
+    # --check-types implementation
+    # -----------------------------------------------------------------
+
+    def _run_column_type_check(self, models: list[type[Model]]) -> bool:
+        """Report every column type or nullability disagreement; return True on any."""
+        if connection.vendor != "postgresql":
+            self.stdout.write(self.style.WARNING(
+                f"--check-types skipped: this check is Postgres-only "
+                f"(current backend: {connection.vendor!r})."
+            ))
+            return False
+        drift = _find_column_type_drift(models)
+        if not drift:
+            self.stdout.write(self.style.SUCCESS(
+                f"Column types and nullability match for {len(models)} managed=False model(s)."
+            ))
+            return False
+        self.stdout.write(self.style.ERROR(
+            f"Column type drift detected - {len(drift)} difference(s) between the "
+            f"models and the database:"
+        ))
+        for column, kind, model_value, db_value in drift:
+            label = "COLUMN_TYPE_DRIFT" if kind == "type" else "COLUMN_NULL_DRIFT"
+            self.stdout.write(f"{label}: {column} model={model_value} database={db_value}")
+        return True
 
     # -----------------------------------------------------------------
     # --check-fk-indexes implementation

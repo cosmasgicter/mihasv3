@@ -4,6 +4,8 @@ import uuid
 
 from django.db import models
 
+from apps.common.model_fields import UnboundedVarcharField
+
 
 ROLE_CHOICES = [
     ('student', 'Student'),
@@ -44,7 +46,8 @@ class Profile(models.Model):
     next_of_kin_name = models.CharField(max_length=255, null=True, blank=True)
     next_of_kin_phone = models.CharField(max_length=50, null=True, blank=True)
     full_name = models.CharField(max_length=255, null=True, blank=True)
-    country = models.CharField(max_length=255, null=True, blank=True)
+    # Unbounded varchar in the real schema (Spec B task 6.4); still validated to 255.
+    country = UnboundedVarcharField(max_length=255, null=True, blank=True)
 
     class Meta:
         managed = False

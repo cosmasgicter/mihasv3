@@ -4,6 +4,8 @@ import uuid
 
 from django.db import models
 
+from apps.common.model_fields import TextEmailField
+
 
 class Institution(models.Model):
     """Maps to 'institutions' table."""
@@ -187,7 +189,9 @@ class CourseRequirement(models.Model):
     subject = models.ForeignKey(Subject, on_delete=models.CASCADE, null=True, blank=True)
     is_mandatory = models.BooleanField(null=True, blank=True)
     minimum_grade = models.IntegerField()  # 1-9 ECZ scale
-    weight = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # numeric(3,2) in the real schema (Spec B task 6.4): the model now refuses
+    # a weight the column could not store (10 or more).
+    weight = models.DecimalField(max_digits=3, decimal_places=2, null=True, blank=True)
     requirement_type = models.CharField(max_length=50, null=True, blank=True)
     created_at = models.DateTimeField(null=True, blank=True)
 
@@ -604,9 +608,10 @@ class TenantStaffInvitation(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     institution = models.ForeignKey(Institution, on_delete=models.CASCADE)
-    email = models.EmailField(max_length=255)
+    # text and NOT NULL in the real schema (Spec B task 6.4).
+    email = TextEmailField(max_length=255)
     invited_role = models.CharField(max_length=50, default="admin")
-    permissions = models.JSONField(null=True, blank=True, default=list)
+    permissions = models.JSONField(blank=True, default=list)
     token_hash = models.CharField(max_length=64, null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
     profile = models.ForeignKey(

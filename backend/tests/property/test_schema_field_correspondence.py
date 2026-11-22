@@ -27,6 +27,7 @@ from django.db import models as dm  # noqa: E402
 from django.test import SimpleTestCase  # noqa: E402
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
+from apps.common.model_fields import FixedLengthCharField, TextEmailField, UnboundedVarcharField  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Apps to inspect — all use managed = False
@@ -62,6 +63,11 @@ DJANGO_TO_POSTGRES: dict[type, set[str]] = {
     dm.JSONField: {"jsonb", "json", "text[]", "text"},
     dm.ForeignKey: {"uuid", "integer", "int4", "bigint", "int8", "text", "character varying"},
     dm.OneToOneField: {"uuid", "integer", "int4", "bigint", "int8", "text", "character varying"},
+    # The three fields Spec B task 6.4 added so a model names the real schema's
+    # column type (apps/common/model_fields.py).
+    FixedLengthCharField: {"character", "bpchar"},
+    UnboundedVarcharField: {"character varying", "varchar"},
+    TextEmailField: {"text"},
 }
 
 # ---------------------------------------------------------------------------
