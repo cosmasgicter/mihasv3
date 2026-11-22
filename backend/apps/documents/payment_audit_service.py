@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from contextlib import nullcontext
 from typing import Any, Optional
 from uuid import UUID
 
@@ -156,6 +157,8 @@ class PaymentAuditService:
         # Local import keeps this module importable before the ``common``
         # app is ready (avoids circular-import risk at module load time).
         try:
+            from django.db import connection, transaction
+
             from apps.common.models import AuditLog  # type: ignore[import-not-found]
         except Exception:
             logger.warning(
@@ -179,16 +182,24 @@ class PaymentAuditService:
         ip_hash, ua_hash = PaymentAuditService._hash_request_network(request)
 
         try:
-            AuditLog.objects.create(
-                entity_type="payment",
-                entity_id=payment_id,
-                action=action,
-                actor_id=actor_id,
-                changes=redacted,
-                ip_address=ip_hash,
-                user_agent=ua_hash,
-                retention_category=effective_retention,
-            )
+            # Inside a caller's transaction, a savepoint, so a refused audit row
+            # rolls back only itself. Without it PostgreSQL aborts the caller's
+            # transaction (the transition this event describes) and the comment
+            # below is not true (Spec B task 6.5: audit_logs.actor_id has a
+            # foreign key in the real schema). Outside a transaction a failed
+            # INSERT harms nothing, so no savepoint is opened.
+            savepoint = transaction.atomic() if connection.in_atomic_block else nullcontext()
+            with savepoint:
+                AuditLog.objects.create(
+                    entity_type="payment",
+                    entity_id=payment_id,
+                    action=action,
+                    actor_id=actor_id,
+                    changes=redacted,
+                    ip_address=ip_hash,
+                    user_agent=ua_hash,
+                    retention_category=effective_retention,
+                )
         except Exception:
             # Never raise from the audit writer - a financial transition
             # must not be rolled back because of a transient audit issue.

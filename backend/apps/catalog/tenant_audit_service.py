@@ -26,6 +26,7 @@ Requirements: R13.1, R13.2, R13.3, R13.4, R13.5.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from typing import Any, Optional
 from uuid import UUID
 
@@ -229,6 +230,8 @@ class TenantAuditService:
         persistence using the shared payment redactor (R13.4).
         """
         try:
+            from django.db import connection, transaction
+
             from apps.common.models import AuditLog
         except Exception:
             logger.warning(
@@ -262,16 +265,25 @@ class TenantAuditService:
         ip_hash, ua_hash = TenantAuditService._hash_request_network(request)
 
         try:
-            AuditLog.objects.create(
-                entity_type=entity_type[:50],
-                entity_id=_coerce_uuid(entity_id),
-                action=action[:50],
-                actor_id=_coerce_uuid(actor_id),
-                changes=redacted,
-                ip_address=ip_hash,
-                user_agent=ua_hash,
-                retention_category=effective_retention,
-            )
+            # Inside a caller's transaction, a savepoint, so a refused audit row
+            # (for example an actor id that is not a profile: audit_logs.actor_id
+            # has a foreign key in the real schema) rolls back only itself.
+            # Without it PostgreSQL aborts the caller's whole transaction and the
+            # swallowed error resurfaces as TransactionManagementError on the next
+            # query (Spec B task 6.5). Outside a transaction a failed INSERT harms
+            # nothing, so no savepoint is opened.
+            savepoint = transaction.atomic() if connection.in_atomic_block else nullcontext()
+            with savepoint:
+                AuditLog.objects.create(
+                    entity_type=entity_type[:50],
+                    entity_id=_coerce_uuid(entity_id),
+                    action=action[:50],
+                    actor_id=_coerce_uuid(actor_id),
+                    changes=redacted,
+                    ip_address=ip_hash,
+                    user_agent=ua_hash,
+                    retention_category=effective_retention,
+                )
         except Exception:
             logger.warning(
                 "Failed to emit tenant audit event %s (entity_type=%s)",

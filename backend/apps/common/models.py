@@ -232,6 +232,11 @@ class MigrationHistory(models.Model):
     id = models.AutoField(primary_key=True)
     migration_name = models.TextField()
     applied_at = models.DateTimeField(null=True, blank=True)
+    # Added by backend/scripts/2026_05_22_migration_history_extend.sql and
+    # written by apply_sql_migrations. Mapped so the model describes the table
+    # (Spec B task 6.5); nothing reads them through the ORM.
+    checksum = models.TextField(null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
 
     class Meta:
         managed = False

@@ -57,6 +57,17 @@ LEGACY_DEPRECATED_COLUMNS = {
             "reason": "Verification actor lives on the Payment record or audit_logs",
             "replacement": "payments.verified_by_id / audit_logs",
         },
+        # Found in the real schema by Spec B task 6.5 (2026-11-22): the Neon
+        # capture (backend/scripts/00_full_schema.sql) has this column and no
+        # repository script creates it. It belongs to the same pre-Lenco inline
+        # payment set as the seven above but is not part of their 2026-05-17
+        # cycle, so it has no sunset date and the 12.3 contraction does not drop
+        # it; a drop would need its own invariant first.
+        "receipt_number": {
+            "sunset_date": None,
+            "reason": "Inline receipt number from the pre-Lenco payment flow; not mapped on Application",
+            "replacement": "payments.receipt_number",
+        },
     },
     "profiles": {
         # refresh_token_hash, failed_login_attempts, locked_until — DROPPED

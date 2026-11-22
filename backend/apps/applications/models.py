@@ -13,7 +13,10 @@ class Application(models.Model):
     pre-Lenco manual/mobile-money payment flow that are intentionally NOT
     mapped in this Django model: ``payment_method``, ``payer_name``,
     ``payer_phone``, ``amount``, ``paid_at``, ``momo_ref``, ``pop_url``.
-    These columns are deprecated since the Lenco payment integration.
+    These columns are deprecated since the Lenco payment integration. The
+    real schema (the Neon capture of Spec B task 6.1) carries an eighth,
+    ``receipt_number``, which no repository script creates; it is registered in
+    ``apps.common.legacy_columns`` and is not mapped either.
     All payment data now lives in the ``payments`` table (see
     ``backend/apps/documents/models.py``).
 
@@ -73,6 +76,13 @@ class Application(models.Model):
         db_column='intake_id',
         related_name='applications',
     )
+    # The canonical-assignment quarantine flag (admissions-v2 task 3.2,
+    # backend/scripts/2026_07_16_01_canonical_assignment_expand.sql). The
+    # remediation backfill sets it on a non-draft row it could not assign, so
+    # that row satisfies chk_applications_canonical_assignment until an operator
+    # resolves it. Mapped so the model describes the table (Spec B task 6.5);
+    # product code does not branch on it.
+    assignment_quarantined = models.BooleanField(default=False)
     # The three legacy display snapshots. Each mirrors its canonical source's own
     # width, so a name the catalogue accepts can always be snapshotted:
     #   program     <- programs.name      varchar(255)
