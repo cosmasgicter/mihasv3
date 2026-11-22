@@ -140,12 +140,18 @@ It proves the two things task 3.6 requires:
 cd backend
 VENV=./.venv/bin/python
 
-# release (fresh-from-empty canonical committed path)
+# release (fresh-from-empty canonical committed path). Since Spec B task 6.1
+# (2026-11-22) 00_full_schema.sql is the verified Neon baseline, and the path is
+# the one the test session and harness_bootstrap use: load it, migrate, apply.
+# Before that it was the model-generated snapshot, then
+# 2026_05_22_migration_history_extend.sql, then apply_sql_migrations
+# --allow-non-additive.
 createdb v2_mig_history_3_6
-psql -d v2_mig_history_3_6 -f scripts/00_full_schema.sql
-psql -d v2_mig_history_3_6 -f scripts/2026_05_22_migration_history_extend.sql
+psql -v ON_ERROR_STOP=1 -d v2_mig_history_3_6 -f scripts/00_full_schema.sql
 DATABASE_URL="postgres:///v2_mig_history_3_6" DJANGO_SETTINGS_MODULE=config.settings.dev \
-  $VENV manage.py apply_sql_migrations --allow-non-additive        # raw/fresh-from-empty-apply.log
+  $VENV manage.py migrate --noinput
+DATABASE_URL="postgres:///v2_mig_history_3_6" DJANGO_SETTINGS_MODULE=config.settings.dev \
+  $VENV manage.py apply_sql_migrations                             # raw/fresh-from-empty-apply.log
 DATABASE_URL="postgres:///v2_mig_history_3_6" DJANGO_SETTINGS_MODULE=config.settings.dev \
   $VENV manage.py migration_history_report \
     --emit ../docs/v2-evidence/3.6/migration-history.release.json \
@@ -254,3 +260,25 @@ win), so the freshness gate does not require it; the report was re-emitted anywa
 so `forward_scripts_on_disk` stays exact. Every existing row's checksum is
 unchanged; the fingerprint moves only because the migration list gained a row.
 The neon-default report was not regenerated (no Neon access in this run).
+
+### Regeneration 2026-11-22 (finish-2026-11-21, Spec B tasks 6.1 and 6.5)
+
+Re-emitted because task 6.1 replaced `00_full_schema.sql` with the verified Neon
+baseline and task 6.5 added three June 2026+ scripts
+(`2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql`,
+`2026_11_22_02_fk_covering_indexes.sql`,
+`2026_11_22_03_widen_checks_to_product_values.sql`). The §5 path changed with the
+file, as the code block above now says: on a fresh database `v2_mig_history_w4` in
+the throwaway local Postgres 17.12 container, `psql -v ON_ERROR_STOP=1` loaded the
+baseline, `migrate --noinput` created Django's tables, and `apply_sql_migrations`
+applied **38 of 51** scripts with 0 failures and no `--allow-non-additive` (the
+baseline's history already names the 13 others, including the two
+`schema_cleanup_*` scripts that needed it); a second run reported "All 51
+migrations already applied". The report now has **82** rows (36 June 2026+): the
+baseline's 44 history names, whose checksum and `applied_at` the capture did not
+record, so they are NULL (none is June 2026+, so freshness does not require them),
+and the 38 applied rows. `--check-freshness` reports FRESHNESS OK. The fingerprint
+moves to `sha256:2ce3f084…` because the schema is now the real one; see
+`backend/scripts/BASELINE.md` for how it differs from the model-generated file.
+The neon-default report was not regenerated (no Neon access in this run).
+
