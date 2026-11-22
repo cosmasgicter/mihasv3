@@ -96,7 +96,7 @@ excluded from the apply / coverage sweep:
 
 | Script | Purpose | Why excluded |
 |--------|---------|--------------|
-| `00_full_schema.sql`                  | Documentation snapshot of the live schema (regenerated via `generate_full_schema.py` from production); never applied as a migration | Excluded from rollback-pairing and coverage checks |
+| `00_full_schema.sql`                  | The verified baseline: a read-only capture of the Neon authoring database (2026-11-21, Spec B task 6.1, see `BASELINE.md`). The test session and `harness_bootstrap` load it before `migrate` and `apply_sql_migrations`; never applied as a migration | Excluded from rollback-pairing and coverage checks |
 | `legacy_columns_drop_2026_08_15.sql`  | Future, deliberately-deferred non-additive cleanup | Excluded from rollback-pairing and coverage checks |
 
 ## Out-of-band scripts in the `applied/` subdirectory
@@ -144,7 +144,7 @@ executed-DDL logs before claiming a complete archive.
 | `verify_migration.py`                       | Migration verification |
 | `verify_schema_static.py`                   | Static schema verification |
 | `apply_canonical_truth_migrations.py`       | Canonical truth migration runner |
-| `generate_full_schema.py`                   | Regenerate `00_full_schema.sql` from production |
+| `generate_full_schema.py`                   | Print the DDL the models describe, for drift comparison (it no longer writes `00_full_schema.sql`) |
 
 ## Regenerating (use the generated report, not this snapshot)
 

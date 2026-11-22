@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Generate the full PostgreSQL DDL schema dynamically from Django models.
+"""Print the PostgreSQL DDL that the Django models describe, to standard output.
 
-Uses Django's PostgreSQL schema editor in collect_sql=True mode to generate
-the exact production-parity DDL without needing a live database connection.
+Uses Django's PostgreSQL schema editor in collect_sql=True mode, so no database
+connection is needed. The output is for drift comparison only (for example
+against ``python manage.py schema_manifest`` of a real database):
+
+    python3 scripts/generate_full_schema.py > /tmp/model-ddl.sql
+
+It never writes ``00_full_schema.sql``. Since Spec B task 6.1 that file is the
+verified baseline captured from the Neon authoring database (see
+``backend/scripts/BASELINE.md``), and the models are not a source for it.
 """
 
 import os
@@ -52,15 +59,14 @@ connection._cursor = MagicMock(return_value=mock_cursor)
 # ---------------------------------------------------------------------------
 # Generate DDL
 # ---------------------------------------------------------------------------
-print("Generating production database schema DDL from Django models...")
+print("Generating DDL from the Django models (drift comparison only)...", file=sys.stderr)
 
 collected_statements = []
 
 # Header
 header = """-- =============================================================================
--- Authoritative production DDL for MIHAS Admissions System
--- Generated dynamically from Django model definitions (django.db.backends.postgresql)
--- Last regenerated: 2026-05-22
+-- DDL generated from the Django model definitions (django.db.backends.postgresql),
+-- for drift comparison only. Not the baseline: see backend/scripts/BASELINE.md.
 -- =============================================================================
 
 """
@@ -127,11 +133,7 @@ WHERE processed IS TRUE;
 
 collected_statements.append(custom_indexes)
 
-# Write to 00_full_schema.sql
-output_file = SCRIPT_DIR / "00_full_schema.sql"
-print(f"Writing complete DDL schema to {output_file}...")
+# Print to standard output; never write 00_full_schema.sql (Spec B task 6.1).
+sys.stdout.write("".join(collected_statements))
 
-with open(output_file, "w", encoding="utf-8") as f:
-    f.writelines(collected_statements)
-
-print("Schema generation complete! 00_full_schema.sql populated successfully.")
+print("Model DDL written to standard output.", file=sys.stderr)

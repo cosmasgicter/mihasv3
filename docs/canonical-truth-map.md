@@ -1326,7 +1326,7 @@ Invariants clients may rely on:
 
 | Concept | Source of truth | Consumers |
 |---------|-----------------|-----------|
-| Canonical schema | `backend/scripts/00_full_schema.sql` (TODO: pg_dump from prod) | new-environment bootstrap |
+| Canonical schema | `backend/scripts/00_full_schema.sql`: the verified baseline, a read-only capture of the Neon authoring database (2026-11-21, Spec B task 6.1); how it was made and every difference from the repository's SQL are in `backend/scripts/BASELINE.md`; production parity Unverified until task 6.8 | the backend test session (`tests/conftest.py` `django_db_setup`) and `harness_bootstrap`, which load it, then run `migrate` and `apply_sql_migrations`; never applied by `apply_sql_migrations` |
 | Schema migration tracking | `migration_history` table on production Neon project `wild-bar-37055823` | `backend/scripts/MIGRATION_HISTORY.md` (manual mirror, regenerated after reconciliation) |
 | Applied migrations | `backend/scripts/applied/` | historical record |
 | Integrity constraints (V2 task 3.3) | `backend/scripts/2026_07_17_01_integrity_constraints_expand.sql` + `2026_07_17_02_communication_template_unique_switch.sql` | `apply_sql_migrations`; mirrored in `backend/tests/conftest.py::unmanaged_schema`; evidence `docs/v2-evidence/3.3/` |

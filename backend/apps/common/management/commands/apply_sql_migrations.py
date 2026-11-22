@@ -105,8 +105,9 @@ EXCLUDED_SUBDIRS: frozenset[str] = frozenset({"applied", "archive", "migrations"
 # alongside the forward Migration_Scripts. Documented in design.md
 # Component 3 of ``.kiro/specs/production-schema-reconciliation/``.
 #
-# * ``00_full_schema.sql`` is a generated full-schema documentation
-#   snapshot (regenerated via ``generate_full_schema.py``) - never an
+# * ``00_full_schema.sql`` is the verified baseline schema (Spec B task
+#   6.1, ``backend/scripts/BASELINE.md``), loaded by the backend test
+#   session and ``harness_bootstrap`` before this command runs - never an
 #   apply target.
 # * ``legacy_columns_drop_2026_08_15.sql`` is a future, deliberately
 #   deferred non-additive cleanup; it must not be picked up by the
@@ -197,8 +198,9 @@ def _iter_migration_files(directory: Path) -> Iterable[Path]:
     named files documented in design.md Component 3 of
     ``.kiro/specs/production-schema-reconciliation/``:
 
-    * ``00_full_schema.sql`` - generated documentation snapshot of the
-      live schema, never applied as a migration.
+    * ``00_full_schema.sql`` - the verified baseline schema (Spec B task
+      6.1), loaded before this command by the test session and
+      ``harness_bootstrap``; never applied as a migration.
     * ``legacy_columns_drop_2026_08_15.sql`` - a future, deliberately
       deferred non-additive cleanup script.
     """
