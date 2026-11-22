@@ -1,0 +1,23 @@
+-- Rollback for 2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql
+-- (Spec B task 6.5).
+--
+-- Operator-run only: *_rollback.sql files are excluded from the
+-- apply_sql_migrations boot sweep by the suffix filter in
+-- ``_iter_migration_files``, so this is never auto-applied.
+--
+-- THIS ROLLBACK IS DELIBERATELY LEDGER-ONLY, like the widen precedent
+-- (2026_08_13_01_widen_application_snapshot_columns_rollback.sql). The forward
+-- script changed no stored instant: it relabelled ten UTC wall-clock columns as
+-- timestamptz in a UTC session. Converting them back would bring back the
+-- defect it fixed (naive datetimes in an aware application, which made every
+-- enrollment confirmation raise). If a column must be converted back anyway, do
+-- it by hand in a UTC session, one statement per column, for example:
+--
+--   SET TIME ZONE 'UTC';
+--   ALTER TABLE applications ALTER COLUMN enrollment_confirmation_deadline
+--     TYPE timestamp without time zone;
+--
+-- Removing the ledger row only lets the runner re-apply the (idempotent)
+-- forward script.
+DELETE FROM migration_history
+WHERE migration_name = '2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql';

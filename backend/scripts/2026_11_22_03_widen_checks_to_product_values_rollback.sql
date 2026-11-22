@@ -1,0 +1,21 @@
+-- Rollback for 2026_11_22_03_widen_checks_to_product_values.sql (Spec B task 6.5).
+--
+-- Operator-run only: *_rollback.sql files are excluded from the
+-- apply_sql_migrations boot sweep by the suffix filter in
+-- ``_iter_migration_files``, so this is never auto-applied.
+--
+-- DELIBERATELY LEDGER-ONLY. The forward script only added one allowed value to
+-- each of two CHECK constraints. Narrowing them again would fail on any row that
+-- now holds 'virtual' or 'late_application', and would bring back the defect
+-- (virtual interviews and late fees impossible to store). If the narrower forms
+-- are wanted anyway, first confirm no row holds the added value, then re-create
+-- each constraint by hand:
+--
+--   ALTER TABLE application_interviews DROP CONSTRAINT application_interviews_mode_check;
+--   ALTER TABLE application_interviews ADD CONSTRAINT application_interviews_mode_check
+--     CHECK (mode = ANY (ARRAY['in_person'::text, 'online'::text, 'phone'::text]));
+--
+-- Removing the ledger row only lets the runner re-apply the (idempotent)
+-- forward script.
+DELETE FROM migration_history
+WHERE migration_name = '2026_11_22_03_widen_checks_to_product_values.sql';
