@@ -181,7 +181,7 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
     - _Requirements: 10.1, 10.4_
 
 - [ ] 6. Test database built from SQL
-  - [ ] 6.1 Capture a verified baseline schema from Neon (operator-assisted)
+  - [x] 6.1 Capture a verified baseline schema from Neon (operator-assisted)
     - With the user's go-ahead, create a Neon branch from the authoring default branch and tell the user its id.
     - Dump it with `pg_dump` 17, `--schema-only --schema=public --no-owner --no-privileges`, plus the `migration_history` and `django_migrations` rows as INSERTs (design §7), and strip the psql meta-command lines and each dump's trailing comment block (`-- PostgreSQL database dump complete` with the `--` lines around it), so the file ends with a statement (design §7 point 3).
     - In an empty `postgres:17` container, run the whole session sequence: load the result with `psql -v ON_ERROR_STOP=1`, then `python manage.py migrate --noinput`, then `python manage.py apply_sql_migrations`. Accept the capture only if all three succeed. If `migrate` fails because the branch's Django tables and its `django_migrations` rows disagree, capture again without Django's own tables (`--exclude-table='auth_*' --exclude-table='django_*'`), so `migrate` creates them, and record why in `backend/scripts/BASELINE.md` (design §7 point 1).
@@ -191,8 +191,16 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
     - Add unit tests: no line of `00_full_schema.sql` starts with a backslash, and its last non-blank line ends with `;`.
     - Ask the user before deleting the Neon branch.
     - _Requirements: 7.1, 7.2, 22.7_
+    - Done 2026-11-22 (finish run, W4), commits `3818862a7` and `f7471e01d`.
+      - **Capture.** The Neon branch was replaced by the orchestrator's read-only capture of the authoring default branch on 2026-11-21 (`pg_dump` 17.10 against 17.12), by owner direction (2026-11-20: all testing on this device, no Neon writes), so no branch id exists and no branch needs deleting. Its `migration_history` names (44) were captured; no `django_*` or `auth_*` table exists on the branch, so the design's fallback applies: no `django_migrations` rows, `migrate` creates Django's tables.
+      - **Handling.** Removed: the two `\restrict`/`\unrestrict` lines, the trailing "dump complete" block, and the 37 `neon_auth` entries; the preamble is unchanged. `--schema=public` as written was not used: measured on a local copy, it emits `CREATE SCHEMA public;`, which fails on an empty database, and it drops the three extensions. The filtered file equals `pg_dump --exclude-schema=neon_auth` of the loaded copy statement for statement (`backend/scripts/BASELINE.md` section 1).
+      - **Acceptance run** on an empty `postgres:17`: `psql -v ON_ERROR_STOP=1`, `migrate --noinput`, `apply_sql_migrations` all exit 0 (35 of 48 scripts pending at `4bca0ca27`), and a second sweep is a no-op. The file also loads into `postgres:17-alpine` 17.10, the harness and production image.
+      - **Drift record.** `schema_manifest` was run against a local copy of the capture (no Neon access), and every difference from the repository's scripts is explained by category in `backend/scripts/BASELINE.md` section 4, with the full lists in `BASELINE-differences.md` (three comparisons). Header ends "production parity: Unverified (task 6.8)".
+      - **Generator** prints model DDL to standard output and writes no file. **Docs:** the truth map's "Canonical schema" row and `MIGRATION_HISTORY.md` describe the baseline. The `LOCAL-TESTING.md` blocks and the three backend compose files this task was to rewrite were removed by task 11.2 (D2), so there was nothing to rewrite or move to Postgres 17; the harness, the documented local stack, already runs `postgres:17-alpine`.
+      - **Tests:** `tests/unit/test_full_schema_baseline_6_1.py` (no line starts with a backslash; the last non-blank line ends with `;`).
+      - The 3.6 release report was re-emitted by its section 5 path, which now loads the baseline (82 rows, FRESHNESS OK).
 
-  - [ ] 6.2 Build the test database from the baseline and the scripts
+  - [x] 6.2 Build the test database from the baseline and the scripts
     - In `backend/tests/conftest.py`, override pytest-django's `django_db_setup` (design §7, point 4), in this order:
       - stop with "backend tests require Postgres 17" if the connection is not PostgreSQL or `SHOW server_version_num` is below 170000, before anything is created, printing only the URL scheme or the major version; query through `connection.creation._nodb_cursor()` (the maintenance connection `_create_test_db` itself uses), so a missing configured database gives this message and not a connection error;
       - create each test database empty with `_create_test_db`, keeping the xdist suffix through `django_db_modify_db_settings`, and switch the connection to it;
@@ -207,6 +215,7 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
     - Add unit tests: the loader skips a comment-only fragment, on a fixture that ends in `pg_dump`'s trailer; the version check refuses 160000 and a non-Postgres connection, and answers through the maintenance connection when the configured database does not exist; the `search_path` check refuses an empty value on the fresh session before `migrate`; none of them prints a URL. (The tests that no line starts with a backslash and that the file ends with a statement belong to task 6.1.)
     - Record in the evidence summary that local backend test runs now need a Postgres 17 server, which the three backend compose files provide since task 6.1 (design §7, edge cases).
     - _Requirements: 7.1, 7.6_
+    - Done 2026-11-22 (finish run, W4), commit `1205608f6`. `tests/conftest.py` overrides `django_db_setup` in the design's order (the steps live in `tests/sql_test_database.py`, the loader in `apps/common/sql_baseline.py`, shared with `harness_bootstrap`), requests Spec A's host guard, and stops the run with the check's message; under xdist it stops every worker (measured on Postgres 16: "backend tests require Postgres 17: the server is Postgres 16", no database created). `unmanaged_schema` and its index block are gone. The four CI services still on `postgres:16` moved to 17 (`backend`, `backend-property`, `backend-drift-guards`, `schema-and-outbox-checks`); `backend-full-tree` already was. Tests: `tests/unit/test_sql_baseline_session_6_2.py`, ten cases, including the order of the session steps. Local backend runs now need a Postgres 17 server (this run used `postgres:17` 17.12 on a loopback port; the harness Postgres also works).
 
   - [x] 6.3 Isolate workers and clean up after transactional tests
     - Add `JTI_REDIS_URL = os.environ.get("JTI_REDIS_URL", CELERY_BROKER_URL)` next to `CELERY_BROKER_URL` in `backend/config/settings/base.py` (`:171`), and make `apps/accounts/tokens.py:_get_redis` read it.
@@ -218,20 +227,22 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
     - Deploy path: an approved Deploy run while Spec A's pause holds, otherwise the normal automatic deploy. Production effect: none intended; `JTI_REDIS_URL` defaults to the broker URL, so production keeps today's Redis database unless the variable is set.
     - _Requirements: 7.4, 7.5_
 
-  - [ ] 6.4 Fail on drift between the models and the SQL schema
+  - [x] 6.4 Fail on drift between the models and the SQL schema
     - Create `backend/tests/integration/test_sql_schema_matches_models.py`, which runs `check_schema_drift` against the SQL-built database.
     - _Requirements: 7.3_
+    - Done 2026-11-22 (finish run, W4), commit `9fec5c79a`. `check_schema_drift` had no type or nullability check, so it gained an opt-in `--check-types` (the boot command is unchanged); the test runs `--strict --check-types` and fails naming each difference, and three cases prove it names a type, a nullability, and a missing column and table. It found eight differences, fixed in the models, never by loosening the database: `course_requirements.weight` `max_digits` 10 to 3 (the column is `numeric(3,2)`), four columns NOT NULL in the database made `null=False`, and three field classes (`apps/common/model_fields.py`) that name `character(64)`, unbounded `varchar` and `text` while keeping the parent's validation. The OpenAPI schema is byte-identical. `tests/property/test_schema_field_correspondence.py` gained the three classes in its type map; no entry or assertion changed.
 
   - [ ] 6.5 Fix the tests the real schema exposes
     - Run the whole suite on the SQL-built database. Fix each failing test in the test itself, never by loosening a constraint, and record each fix and its cause in the evidence summary.
     - _Requirements: 7.1, 7.5_
 
-  - [ ] 6.6 Build the harness database the same way
+  - [x] 6.6 Build the harness database the same way
     - Switch `backend/apps/common/management/commands/harness_bootstrap.py` to the baseline-plus-scripts path, with task 6.2's loader: load the baseline, close the connection, then run `migrate` and `apply_sql_migrations` on a fresh session and check that `search_path` names a schema (design §7 points 4 and 8).
     - Create `backend/apps/common/local_database.py` with `require_local_database()` (design §1), and call it first in `harness_bootstrap` and `harness_seed_tenants`. It replaces the latter's four-string denylist and keeps Spec A's production-settings refusal.
     - Add unit tests for each allowlisted host, a remote host, and production settings over the `postgres` host.
     - Run the Journey_Gate. If it fails, revert the switch and record why.
     - _Requirements: 7.1, 1.5_
+    - Done 2026-11-22 (finish run, W4), commit `6bb9098f9`. `harness_bootstrap` builds the schema with the session's loader and order and skips the load when `migration_history` exists, so a restart only applies new scripts. It also re-runs the idempotent `system_actor_seed.sql`: the baseline is schema-only and its history already names that script, and automated transitions write the system actor's id into columns with a foreign key to `profiles`. `require_local_database()` and its tests were already in place. The model-era `apps/common/runtime_sql_functions.py` is removed: both builds now get `next_application_number` from the scripts. Journey gate in the pinned image (`canonical-gates.sh journey-gate w4-jg1`): 4 of 4 passed, drain OK, and the harness log shows "loaded the baseline: 562 statement(s)" and 38 scripts applied.
 
   - [ ] 6.7 Run the whole backend tree in CI on Postgres 17
     - Confirm that the four backend-test services still run `postgres:17` after task 6.2.
