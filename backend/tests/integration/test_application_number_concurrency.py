@@ -8,8 +8,10 @@ real PostgreSQL with one connection per concurrent request:
 
 1. Databases built from the models (the harness and this test database) never
    ran ``backend/scripts/application_number_sequences.sql``, so the helper did not
-   exist there. ``apps.common.runtime_sql_functions`` now installs it from that
-   script for both builds.
+   exist there. Since Spec B tasks 6.2 and 6.6 both builds load the verified
+   baseline and run ``apply_sql_migrations``, which applies the scripts that
+   define it, so the model-era installer (``apps.common.runtime_sql_functions``,
+   added for this problem) is gone.
 2. The helper's own first use of a new (code, year) raced. ``CREATE SEQUENCE IF
    NOT EXISTS`` fails in every concurrent caller but one, the application read
    that as "helper unavailable" and fell back. Fixed by

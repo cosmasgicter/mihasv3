@@ -4,33 +4,32 @@ This is the ONLY schema/bootstrap entry point the isolated local release
 harness (``.kiro/specs/admissions-v2-canonical-rebuild`` design section 16,
 R18.1) uses. It is deliberately harness-only and never runs in production.
 
-Why not ``apply_sql_migrations``?
---------------------------------
-The core admissions models are ``managed = False`` and their production schema
-is applied by hand-written SQL scripts. However ``00_full_schema.sql`` is a
-stale May-22 snapshot whose ``migration_history`` table predates the
-``checksum`` column, so ``apply_sql_migrations`` refuses to run against a fresh
-empty DB (``MIGRATION_HISTORY_NOT_EXTENDED``). That staleness is finding DATA-08
-and its remediation (a live schema manifest + regenerated full-schema snapshot)
-is task 3.1 — a separate, later slice.
-
-For a *runnable app harness today* we build the current schema the same way the
-entire existing test suite trusts (``backend/tests/conftest.py`` →
-``unmanaged_schema``): create every ``managed = False`` table from the current
-models via ``schema_editor`` and add the partial/unique indexes the models do
-not emit. This reflects the current source, is deterministic, and is honest
-about the separation: *migration-from-empty SQL verification is task 0.5/3.1's
-job, not this harness's.*
+How the schema is built
+-----------------------
+The same way every backend test database is built (Spec B tasks 6.2 and 6.6,
+design section 7 points 4 and 8): load the verified baseline
+``backend/scripts/00_full_schema.sql`` (the Neon capture of task 6.1), close the
+connection because the dump's preamble empties the session's ``search_path``,
+check on the fresh session that ``search_path`` names a schema, then run
+``migrate --noinput`` (Django's own tables, which the baseline does not carry)
+and ``apply_sql_migrations`` (every script newer than the baseline's
+``migration_history``). So the harness runs on the schema production runs, with
+its constraints, triggers and SQL functions, not on tables built from the models.
+The loader is ``apps.common.sql_baseline``, shared with the test session. A
+database that already has ``migration_history`` is not loaded again, so a
+restart of the harness ``web`` service is a no-op apart from any new scripts.
 
 Steps
 -----
-1. ``migrate`` the Django-managed apps (contenttypes, sessions, admin, …).
-2. Create every ``managed = False`` table from the current models + the
-   explicit indexes/constraints (mirrors the test conftest), then install the
-   ``next_application_number`` SQL function from its ``backend/scripts/`` files
-   (``apps.common.runtime_sql_functions``).
-3. Seed the canonical subject catalogue (``seed_subjects``).
-4. Create/refresh the platform super-admin from env (bcrypt-hashed; never
+1. Build the schema (above).
+2. Seed the system actor from ``backend/scripts/system_actor_seed.sql``
+   (idempotent). The baseline carries no rows, and its ``migration_history``
+   already names that script, so ``apply_sql_migrations`` does not run it; every
+   automated status change writes the actor's id into a column with a foreign
+   key to ``profiles``.
+3. Seed the canonical subject catalogue (``seed_subjects``; idempotent).
+4. Seed the canonical program catalogue (platform data).
+5. Create/refresh the platform super-admin from env (bcrypt-hashed; never
    printed, never stored in plaintext).
 
 Usage (inside the backend container):
@@ -42,14 +41,16 @@ Usage (inside the backend container):
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
-from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from apps.common.local_database import require_local_database
-from apps.common.runtime_sql_functions import install_application_number_function
+from apps.common.sql_baseline import BaselineError, load_baseline, require_search_path
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
 
 
 class Command(BaseCommand):
@@ -79,19 +80,18 @@ class Command(BaseCommand):
                 "set HARNESS_SUPERADMIN_PASSWORD."
             )
 
-        self.stdout.write(self.style.NOTICE("[1/4] migrate Django-managed apps"))
-        call_command("migrate", "--noinput", verbosity=0)
+        self.stdout.write(self.style.NOTICE("[1/5] build the schema: baseline, migrate, SQL scripts"))
+        try:
+            loaded = self._build_schema_from_sql()
+        except BaselineError as exc:
+            raise CommandError(str(exc)) from exc
+        if loaded is None:
+            self.stdout.write("      baseline already loaded (migration_history exists); not loaded again")
+        else:
+            self.stdout.write(f"      loaded the baseline: {loaded} statement(s)")
 
-        self.stdout.write(self.style.NOTICE("[2/4] build managed=False schema from current models"))
-        created = self._build_unmanaged_schema()
-        self.stdout.write(f"      created {created} table(s) from managed=False models")
-        # The models carry no SQL functions, and this build skips the boot sweep
-        # that would create them, so install next_application_number from its
-        # scripts. Without it every create here took the racy count-based
-        # fallback (problem 4, 2026-11-21).
-        installed = install_application_number_function(connection)
-        if installed:
-            self.stdout.write(f"      installed next_application_number from {', '.join(installed)}")
+        self.stdout.write(self.style.NOTICE("[2/5] seed the system actor"))
+        self._seed_system_actor()
 
         if not opts["skip_subjects"]:
             self.stdout.write(self.style.NOTICE("[3/5] seed canonical subjects"))
@@ -116,6 +116,12 @@ class Command(BaseCommand):
         self._ensure_super_admin(email=email, password=password)
 
         self.stdout.write(self.style.SUCCESS(f"harness_bootstrap complete (super-admin: {email})"))
+
+    def _seed_system_actor(self) -> None:
+        """Run the repository's own idempotent system-actor seed (ON CONFLICT DO NOTHING)."""
+        sql = (SCRIPTS_DIR / "system_actor_seed.sql").read_text(encoding="utf-8")
+        with connection.cursor() as cursor:
+            cursor.execute(sql)
 
     # ------------------------------------------------------------------
     # Canonical programs — platform catalogue bootstrap (task 4.3, R4.7)
@@ -166,113 +172,27 @@ class Command(BaseCommand):
         return CanonicalProgram.objects.filter(is_active=True).count()
 
     # ------------------------------------------------------------------
-    # Schema builder — mirrors backend/tests/conftest.py::unmanaged_schema
+    # Schema: the baseline plus the SQL scripts (Spec B task 6.6)
     # ------------------------------------------------------------------
-    def _build_unmanaged_schema(self) -> int:
-        created = 0
-        existing_tables = set(connection.introspection.table_names())
-        with connection.schema_editor() as schema_editor:
-            for model in apps.get_models():
-                if model._meta.managed is not False:
-                    continue
-                table = model._meta.db_table
-                if table not in existing_tables:
-                    schema_editor.create_model(model)
-                    existing_tables.add(table)
-                    created += 1
-                else:
-                    # Table exists (e.g. a Django-managed migration created it):
-                    # add any missing model columns so reads/writes do not fail.
-                    with connection.cursor() as cursor:
-                        columns = {
-                            col.name
-                            for col in connection.introspection.get_table_description(cursor, table)
-                        }
-                    for field in model._meta.local_fields:
-                        if field.column not in columns:
-                            schema_editor.add_field(model, field)
+    def _build_schema_from_sql(self) -> int | None:
+        """Load the baseline into an empty database, then migrate and apply the scripts.
 
-        self._add_explicit_indexes()
-        return created
-
-    def _add_explicit_indexes(self) -> None:
-        """Create the partial/unique indexes the models do not emit.
-
-        Copied from ``backend/tests/conftest.py`` so the harness DB carries the
-        same invariants the property/unit suites rely on (Postgres only).
+        Returns the number of baseline statements loaded, or ``None`` when the
+        database already has ``migration_history`` (an earlier run loaded it).
         """
-        table_names = set(connection.introspection.table_names())
-
-        if "institution_domains" in table_names:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS "
-                    "uq_institution_domains_active_hostname "
-                    "ON institution_domains (lower(hostname)) WHERE status = 'active';"
-                )
-                cursor.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_institution_domains_status "
-                    "ON institution_domains (status);"
-                )
-
-        if connection.vendor != "postgresql":
-            return
-
         with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_transaction_reference_present
-                ON payments (transaction_reference)
-                WHERE transaction_reference IS NOT NULL AND transaction_reference <> '';
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_one_active_per_application
-                ON payments (application_id)
-                WHERE application_id IS NOT NULL AND status IN ('pending', 'deferred');
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_receipt_number
-                ON payments (receipt_number)
-                WHERE receipt_number IS NOT NULL AND receipt_number <> '';
-                CREATE INDEX IF NOT EXISTS idx_payments_application_status
-                ON payments (application_id, status);
-                CREATE INDEX IF NOT EXISTS idx_payments_user_status
-                ON payments (user_id, status);
-                CREATE INDEX IF NOT EXISTS idx_payments_status_created_at
-                ON payments (status, created_at);
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_webhook_processed_reference_event
-                ON webhook_event_logs (reference, event_type) WHERE processed IS TRUE;
-                CREATE INDEX IF NOT EXISTS idx_comm_templates_tenant_lookup
-                ON communication_templates (institution_id, template_key, is_active, version);
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_admin_saved_filters_owner_name
-                ON admin_saved_filters (user_id, lower(name));
-                -- admissions-v2 task 10.5 (R13.12, STU-22): the public tracking
-                -- selector's uniqueness. Mirrors
-                -- scripts/2026_08_09_01_application_tracking_secret.sql. The
-                -- Application model deliberately does not declare unique=True on
-                -- tracking_selector (uniqueness is partial, over issued secrets
-                -- only), so create_model/add_field emits the column but not this
-                -- index — and without it a selector collision would produce two
-                -- rows one public lookup could resolve to.
-                CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_tracking_selector
-                ON applications (tracking_selector) WHERE tracking_selector IS NOT NULL;
-                """
-            )
-
-            # Mirror production's covering index on every FK column.
-            cursor.execute(
-                """
-                SELECT tc.table_name, kcu.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage kcu
-                  ON tc.constraint_name = kcu.constraint_name
-                 AND tc.table_schema = kcu.table_schema
-                WHERE tc.constraint_type = 'FOREIGN KEY'
-                  AND tc.table_schema = current_schema()
-                """
-            )
-            for table_name, column_name in cursor.fetchall():
-                index_name = f"idx_{table_name}_{column_name}"[:63]
-                cursor.execute(
-                    f'CREATE INDEX IF NOT EXISTS "{index_name}" '
-                    f'ON "{table_name}" ("{column_name}");'
-                )
+            cursor.execute("SELECT to_regclass('public.migration_history') IS NOT NULL")
+            already_loaded = bool(cursor.fetchone()[0])
+        loaded = None
+        if not already_loaded:
+            loaded = load_baseline(connection)
+            # The dump's preamble set search_path to '' for this session.
+            connection.close()
+        require_search_path(connection)
+        call_command("migrate", "--noinput", verbosity=0)
+        call_command("apply_sql_migrations", stdout=self.stdout)
+        require_search_path(connection)
+        return loaded
 
     # ------------------------------------------------------------------
     # Platform super-admin (the only platform bootstrap data — R18.1)
