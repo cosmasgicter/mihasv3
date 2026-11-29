@@ -291,24 +291,23 @@ run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
    `docker compose up -d --wait --wait-timeout 240` with a rollback trap.
 7. If that run fails:
    - Turn automatic deploys off again with `gh workflow disable deploy.yml`, and investigate
-     before anything else (Spec A task 6.2). The job log ends with `docker compose ps` and
-     the last lines of each service's log.
+     before anything else (Spec A task 6.2). The job log holds `docker compose ps` and the
+     last lines of the service logs, printed by the rollback trap.
    - On a first deploy the rollback trap has nothing to roll back to. It writes the
      template's placeholder image names (`…/OWNER/REPO-backend:latest` and the frontend
      one) back into `.env`, and its own `up` then fails on them
      (`invalid reference format`, because of the upper case) before it changes any
-     container. So the failed run's
-     containers are still there, and every `docker compose` command that creates a
-     container fails until `.env` names real images again. The trap never touches the
-     database (no `down`, no `-v`).
+     container. So the failed run's containers are still there, and every `docker compose`
+     command that creates a container fails until `.env` names real images again. The trap
+     never touches the database (no `down`, no `-v`).
    - If the boot needed longer than the 240-second wait (more data than the rehearsal),
      `web` is still running its boot: a failing health check does not stop it, and `caddy`
      stays created but not started. Follow it with
      `docker compose -f docker-compose.prod.yml logs -f web` until it prints
      `Applied <n> migration(s) successfully.`, the drift check passes and Uvicorn starts.
      Do not start a second `apply_sql_migrations` beside it: the command takes no lock, so
-     two runners would apply the same scripts at once. When the boot has finished, finish
-     the deploy one of two ways. Run the workflow again (enable it, then
+     two runners would apply the same scripts at once. When the boot is done, complete the
+     deploy in one of two ways. Run the workflow again (enable it, then
      `gh workflow run deploy.yml --ref main`), which pins its commit's tag again. Or set
      `BACKEND_IMAGE` and `FRONTEND_IMAGE` in `.env` to the failed run's tag (`docker ps`
      shows the backend image of `mihas-web-1`; the frontend image has the same tag) and run
@@ -462,7 +461,7 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
   pinned again, `up -d --wait` started `caddy` and left `web` as it was.
 - Section 5 and section 6, step 4, as written, on the rehearsal's Postgres and MinIO, with
   three dumps named like the old server's nightly ones (2026-09-25 to 2026-10-09):
-  - the copy to `kept/` confirmed, and a second run nested nothing;
+  - the copy to `kept/` printed `copy confirmed`, and a second run nested nothing;
   - the restore from the kept copy onto a new volume waited for the real server and
     exited 0, and a truncated dump failed and was kept;
   - `backup-db.sh`, unchanged, then pruned the three top-level dumps and left `kept/`
