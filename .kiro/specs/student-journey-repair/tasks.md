@@ -656,6 +656,7 @@ Order is fixed: exploration tests, preservation tests and the pause on automatic
   - Do not start this task until a live production host exists and the user names it (D14 confirmed 2026-11-08: wait for the new host; the EC2 stack is not restored)
   - Every step is an operator action; no agent writes to the production database
   - _Requirements: 2.47_
+  - Rehearsed on a development machine on 2026-11-29 (finish run, W5), not on production: the production compose file and Caddyfile ran with images built as `.github/workflows/deploy.yml` builds them, on a synthetic Neon-shaped restore, with stand-ins for every third party. No box below is ticked, because each names production. The procedure for the new server, with what the rehearsal proved and where it differs from a real server, is `docs/runbooks/new-server-deploy.md`
 
   - [ ] 6.1 Pre-deploy checks and backup
     - Confirm the deploy pause from task 2.6 still holds and no Deploy run has been approved since; record the path in force (environment approval or disabled workflow)
@@ -663,6 +664,7 @@ Order is fixed: exploration tests, preservation tests and the pause on automatic
     - Read-only counts (P0-ops): `application_documents` rows with `storage_key IS NULL`; rows holding a presigned or legacy-provider URL; NULL snapshots with a current document; user triggers on `applications` (the `pg_trigger` query from task 3.15; if one writes `updated_at`, stop and ask the user)
     - Run `deploy/backup-db.sh` and confirm the backup
     - _Requirements: 2.2, 2.20, 3.16_
+    - Rehearsed 2026-11-29 (finish run, W5), not on production; stays open. The pause holds another way than this text expects: the Deploy workflow is `disabled_manually` and `production` has no protection rules (task 2.6 superseded). The production image refused to start without each of the 10 `REQUIRED_ENV_VARS` names and the three names `prod.py` requires, naming the missing one, and started with all of them. A fresh Postgres 17 was restored with `deploy/RUNBOOK.md` section 3 from a synthetic dump of `backend/scripts/00_full_schema.sql` plus legacy rows. The read-only counts on it: 3 documents without a storage key, 1 presigned snapshot, 0 legacy-provider URLs, 2 and 1 NULL snapshots with a current document, and the triggers `set_application_defaults_trigger` and `update_applications_updated_at`, both enabled, the two the repair script turns off for its UPDATEs. `deploy/backup-db.sh` ran unchanged and its dump restored into a scratch Postgres 17 with the same row count in all 80 tables. The rehearsal corrected `deploy/RUNBOOK.md` 3c and 3d, which expanded the database variables in the host shell
 
   - [ ] 6.2 Approve the first deploy, verify the boot migration, then re-enable automatic deploys
     - Only after task 6.1 has passed, deploy the image containing tasks 3 and 5:
@@ -676,16 +678,20 @@ Order is fixed: exploration tests, preservation tests and the pause on automatic
       - fallback path: nothing more to do, because the workflow is already enabled; lift the merge hold
     - Tell the user that automatic deploys are back on for every app the workflow ships
     - _Requirements: 2.19, 3.16_
+    - Rehearsed 2026-11-29 (finish run, W5), not on production; stays open. On that restore, the production image's first boot, started with the deploy's own `docker compose up -d --wait --wait-timeout 240`, was healthy in 14 s. It applied 38 scripts, `2026_11_02_01_repair_document_snapshot_presence.sql` among them. Afterwards the NULL-snapshot count was 0 and 0, the script's `migration_history` row existed (checksum `909c72cb64ac`), and a restart logged `All 51 migrations already applied. Nothing to do.` The Deploy workflow was neither enabled nor run; re-enabling it is section 6, step 6, of `docs/runbooks/new-server-deploy.md`
 
   - [ ] 6.3 Run the journey once against production
     - Use a dedicated test institution and accounts agreed with the user, and a cleanup procedure for the records the journey creates
     - Run `student-journey-gate.spec.ts` once against the production host with production limits and URL lifetime, skipping the steps that need gate-only settings (the 20 s lifetime and the throttle self-check are replaced by a 16-minute wait before reopening)
     - _Requirements: 2.47_
+    - Rehearsed 2026-11-29 (finish run, W5), not on production; stays open. The four journey-gate specs passed against the production-shaped stack in the pinned browser image, at 390x844 and 1440x900, with the gate's own settings (20 s links, counters reset between specs). That run included the 1 Mbit/s uplink, the staff decision and the acceptance letter. Five environment switches, unset on the harness and in CI, let the specs run there: `HARNESS_HOST_RESOLVER_MAP`, `HARNESS_EXTRA_STACK_HOSTS`, `JOURNEY_GATE_ORIGIN`, `JOURNEY_GATE_API_ORIGIN` and `HARNESS_REDIS_CONTAINER`. One existing test changed: in `apps/admissions/tests/harness-e2e/journey-gate/a11y-surfaces.spec.ts` the console allowance `'Failed to load resource: the server responded with a status of 404 (Not Found)'` became `/Failed to load resource: the server responded with a status of 404 \((Not Found)?\)/`. Reason: over HTTP/2 that line has no reason phrase and ends `()`; it still allows only the spec's one asserted 404. A run against production still needs the variant this task describes, for production's 900 s links and storage outside the stack (`docs/runbooks/new-server-deploy.md` section 7)
 
   - [ ] 6.4 Manual device checks
     - On a real iOS Safari device and a real Android device: View after 16 minutes, slip Open, letter Open; record the results
     - _Requirements: 2.21, 2.25_
+    - Not rehearsed (finish run, W5, 2026-11-29): it needs real devices against the production host. Stays open
 
   - [ ] 6.5 Close the spec
     - When 6.1–6.4 pass, set `"status": "completed"` in `.kiro/specs/student-journey-repair/.config.kiro` (structure steering)
     - _Requirements: 3.21_
+    - Stays open while 6.1–6.4 are open (finish run, W5, 2026-11-29); `.config.kiro` has no `status`
