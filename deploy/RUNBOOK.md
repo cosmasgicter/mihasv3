@@ -125,14 +125,17 @@ docker run --rm postgres:17-alpine \
 docker compose -f docker-compose.prod.yml --env-file .env up -d postgres
 sleep 10   # let it initialise
 
-# 3c. Restore into the local container.
-cat neon-dump.pgcustom | docker compose -f docker-compose.prod.yml exec -T postgres \
-  pg_restore --no-owner --no-privileges --clean --if-exists \
-  -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+# 3c. Restore into the local container. POSTGRES_USER and POSTGRES_DB live in the
+# container's environment, not in this shell, so they are expanded inside the container
+# (sh -c '...'). Typed with "$POSTGRES_USER" in the host shell, the command becomes
+# pg_restore -U "" -d "" and fails with: role "root" does not exist.
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < neon-dump.pgcustom
 
 # 3d. Sanity check row counts.
-docker compose -f docker-compose.prod.yml exec postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"'
 
 shred -u neon-dump.pgcustom   # don't leave a DB dump on disk
 ```
