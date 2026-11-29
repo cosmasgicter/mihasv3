@@ -422,8 +422,15 @@ test('a conditional offer is blocked until its condition is accepted, then enrol
   // The other half of STU-15: the backend has always allowed a conditionally
   // approved offer to enroll once its conditions are resolved, and this surface
   // only ever offered confirmation for `approved`. Now it is offered.
+  //
+  // Accepting the last outstanding condition also auto-promotes the offer to
+  // `approved` (`ConditionManager.auto_promote_if_all_met`, Req 5.5), written
+  // under the system actor. Until Spec B task 6.6 the harness database was built
+  // from the models without `system_actor_seed.sql`, so that promotion failed on
+  // its foreign key, was swallowed, and the offer stayed `conditionally_approved`
+  // here while every real environment promoted it (Spec B task 6.5, 2026-11-29).
   const confirmable = await readReadiness(page, applicant.applicationId);
-  expect(confirmable.status).toBe('conditionally_approved');
+  expect(confirmable.status).toBe('approved');
   expect(confirmable.state).toBe('confirmable');
   expect(confirmable.can_confirm).toBe(true);
   expect(confirmable.conditions.accepted).toBe(1);

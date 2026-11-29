@@ -453,15 +453,20 @@ test.describe('The complete golden journey on a resolved tenant host (R18.2)', (
     step(13, 'condition', `condition ${conditionId} assigned with the conditional offer and verified met`);
 
     // ---------------------------------------------------------------- step 14
-    const approve = await w.admin.ctx.post(`/api/v1/applications/${application}/review/`, {
-      headers: { 'x-csrf-token': w.admin.csrf },
-      data: { new_status: 'approved', notes: 'harness 13.2 golden approval' },
-    });
+    // Verifying the only condition auto-promotes the offer to `approved`
+    // (`ConditionManager.auto_promote_if_all_met`, Req 5.5), written under the
+    // system actor. Until Spec B task 6.6 the harness database had no system
+    // actor, so that promotion failed on its foreign key and was swallowed, and
+    // this step approved the offer by hand; every real environment had already
+    // promoted it, and approving again is an `INVALID_TRANSITION` (Spec B task
+    // 6.5, 2026-11-29). The step now requires the platform's own promotion, so a
+    // promotion that silently fails again is caught here.
+    const afterCondition = await w.admin.ctx.get(`/api/v1/applications/${application}/`);
     expect(
-      approve.ok(),
-      `the approval should succeed (got ${approve.status()}: ${await approve.text()})`,
-    ).toBeTruthy();
-    step(14, 'approval', 'conditionally_approved → approved');
+      String(unwrap(await afterCondition.json())?.status),
+      'verifying the only condition auto-promotes the offer to approved',
+    ).toBe('approved');
+    step(14, 'approval', 'conditionally_approved → approved (auto-promoted when its only condition was met)');
 
     // ---------------------------------------------------------------- step 15
     // Issued at `approved`, because `enrolled` may not mint a new artifact.
