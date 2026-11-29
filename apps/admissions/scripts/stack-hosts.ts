@@ -7,14 +7,30 @@
  * (`apps/admissions/tests/harness-e2e/harness-fixtures.ts`). Stack hosts:
  * localhost, 127.0.0.1, [::1], *.localhost, and the compose service names minio,
  * mailpit and adapters. A literal IP address outside loopback is an outside host.
+ *
+ * One run may add exact host names through `HARNESS_EXTRA_STACK_HOSTS` (comma-separated):
+ * a run against a production-shaped stack whose browser reaches it under production host
+ * names, each mapped to a loopback port by `HARNESS_HOST_RESOLVER_MAP`
+ * (`tests/harness-e2e/helpers/host-resolver.ts`). Exact names only: no wildcard, and a
+ * subdomain of a listed name is not listed. Unset in the harness and in CI.
  */
 
 const STACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1', 'minio', 'mailpit', 'adapters'])
 
+function normalise(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, '')
+}
+
+/** The exact names `HARNESS_EXTRA_STACK_HOSTS` adds for this run (empty when unset). */
+export function extraStackHosts(raw: string = process.env.HARNESS_EXTRA_STACK_HOSTS ?? ''): Set<string> {
+  return new Set(raw.split(',').map(normalise).filter(Boolean))
+}
+
 /** True when `host` (a URL hostname, brackets allowed on IPv6) belongs to the stack. */
 export function isStackHost(host: string): boolean {
-  const name = host.trim().toLowerCase().replace(/\.$/, '')
+  const name = normalise(host)
   if (STACK_NAMES.has(name)) return true
+  if (extraStackHosts().has(name)) return true
   return name.endsWith('.localhost')
 }
 

@@ -13,9 +13,42 @@
  * `harness-fixtures.ts` detects it instead. And that these EXCLUDE patterns keep
  * every harness host reachable on a CI runner is Unverified until the first gate
  * run there; a host it cannot reach is added here and recorded.
+ *
+ * A run against a production-shaped stack (the deploy rehearsal of the
+ * finish-2026-11-21 run, and later the journey against a new server's edge) can put
+ * MAP rules in front of that rule through `HARNESS_HOST_RESOLVER_MAP`: comma-separated
+ * `host=127.0.0.1:port` (or `host=[::1]:port`) pairs. The browser then reaches a
+ * production host name on a loopback port, with the URL, the Host header and the TLS
+ * server name unchanged. Only loopback targets are accepted, so the variable can never
+ * send the browser to another machine, and each mapped name still fails the
+ * outside-host gate unless `HARNESS_EXTRA_STACK_HOSTS` lists it
+ * (`scripts/stack-hosts.ts`). Unset in the harness and in CI, where the rule is exactly
+ * the one below.
  */
-export const HOST_RESOLVER_RULES =
-  'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]';
+const BASE_RULES = 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]';
+
+const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+const LOOPBACK_TARGET = /^(127\.0\.0\.1|\[::1\]):([0-9]{1,5})$/;
+
+/** The MAP rules `HARNESS_HOST_RESOLVER_MAP` asks for, in order. Throws on anything else. */
+export function hostResolverMapRules(raw: string = process.env.HARNESS_HOST_RESOLVER_MAP ?? ''): string[] {
+  return raw
+    .split(',')
+    .map((pair) => pair.trim())
+    .filter(Boolean)
+    .map((pair) => {
+      const [host = '', target = '', ...rest] = pair.split('=').map((part) => part.trim());
+      const port = LOOPBACK_TARGET.exec(target)?.[2];
+      if (rest.length > 0 || !HOST.test(host) || !port || Number(port) < 1 || Number(port) > 65535) {
+        throw new Error(
+          `HARNESS_HOST_RESOLVER_MAP: expected host=127.0.0.1:port or host=[::1]:port, got ${JSON.stringify(pair)}`,
+        );
+      }
+      return `MAP ${host.toLowerCase()} ${target}`;
+    });
+}
+
+export const HOST_RESOLVER_RULES = [...hostResolverMapRules(), BASE_RULES].join(', ');
 
 export const HOST_RESOLVER_ARG = `--host-resolver-rules=${HOST_RESOLVER_RULES}`;
 

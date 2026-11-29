@@ -515,27 +515,22 @@ export async function clearPublicTrackingFailureBudget(): Promise<number> {
  * (`<KEY_PREFIX>:<VERSION>:<key>`, neither set in `base.py`).
  *
  * Prints, and returns, the number of keys deleted.
+ *
+ * A run against a production-shaped stack, which is not the harness compose project,
+ * names its Redis container in `HARNESS_REDIS_CONTAINER`; the same command then runs
+ * there through `docker exec`. Unset on the harness.
  */
 export async function resetRateLimitCounters(): Promise<number> {
   const { execFileSync } = await import('node:child_process');
-  const composeFile = await locateHarnessComposeFile();
-  const output = execFileSync(
-    'docker',
-    [
-      'compose',
-      '-f',
-      composeFile,
-      'exec',
-      '-T',
-      'redis',
-      'sh',
-      '-c',
-      'n=0; for pattern in ":1:rl:*" ":1:throttle_*"; do ' +
-        'for key in $(redis-cli --scan --pattern "$pattern"); do ' +
-        'redis-cli del "$key" >/dev/null; n=$((n + 1)); done; done; echo "DELETED=$n"',
-    ],
-    { encoding: 'utf-8', timeout: 60_000 },
-  );
+  const script =
+    'n=0; for pattern in ":1:rl:*" ":1:throttle_*"; do ' +
+    'for key in $(redis-cli --scan --pattern "$pattern"); do ' +
+    'redis-cli del "$key" >/dev/null; n=$((n + 1)); done; done; echo "DELETED=$n"';
+  const container = process.env.HARNESS_REDIS_CONTAINER?.trim();
+  const args = container
+    ? ['exec', container, 'sh', '-c', script]
+    : ['compose', '-f', await locateHarnessComposeFile(), 'exec', '-T', 'redis', 'sh', '-c', script];
+  const output = execFileSync('docker', args, { encoding: 'utf-8', timeout: 60_000 });
   const match = /DELETED=(\d+)/.exec(output);
   expect(match, `the rate-limit reset should report a count (got: ${output})`).toBeTruthy();
   const deleted = Number((match as RegExpExecArray)[1]);

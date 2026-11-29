@@ -19,13 +19,40 @@ function unwrap(json: any): any {
 }
 
 /**
+ * The API origin for these setup calls. Unset on the harness, where the API answers on the
+ * run's own origin, so the paths stay relative to the base URL. A production-shaped stack
+ * serves the API on its own origin, which the browser reaches through the host-resolver
+ * map; these calls run in Node, which has no such map, so `JOURNEY_GATE_API_ORIGIN` names
+ * the same API with the loopback port spelled out (for example
+ * `https://api.beanola.com:18443`). The page's cookie jar is shared either way.
+ */
+const API_ORIGIN = process.env.JOURNEY_GATE_API_ORIGIN?.replace(/\/$/, '') || '';
+const REQUEST_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'fetch']);
+
+/** `ctx`, with every relative URL it is given sent to `API_ORIGIN` (unchanged when unset). */
+function onApiOrigin(ctx: APIRequestContext): APIRequestContext {
+  if (!API_ORIGIN) return ctx;
+  return new Proxy(ctx, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      if (typeof property === 'string' && REQUEST_METHODS.has(property)) {
+        return (url: unknown, options?: unknown) =>
+          value.call(target, typeof url === 'string' && url.startsWith('/') ? `${API_ORIGIN}${url}` : url, options);
+      }
+      return value.bind(target);
+    },
+  });
+}
+
+/**
  * Register a student and sign this page's context in as them, on the run's base URL (the
  * shared portal). The draft is bound to the seeded school by its programme and intake
  * ids, exactly as in a browser; only the host the cookies live on differs from the
  * mobile journey, which registers on the school's own host.
  */
 export async function registerAndSignInOnPage(page: Page, tag: string): Promise<SignedInStudent> {
-  const ctx = page.request;
+  const ctx = onApiOrigin(page.request);
   const email = gateEmail(tag);
   const register = await ctx.post('/api/v1/auth/register/', {
     data: { email, password: GATE_PASSWORD, first_name: 'Gate', last_name: 'Student', phone: GATE_PHONE_LOCAL },
