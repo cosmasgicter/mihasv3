@@ -56,7 +56,7 @@ import re
 from pathlib import Path
 
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -331,9 +331,12 @@ def test_index_migration_runs_twice_yields_one_valid_index():
     """
     _require_postgres()
     sql = SCRIPT_PATH.read_text()
+    # Since Spec B task 6.2 the test database is built from the scripts, so the
+    # index is usually there already; the test removes it only if it built it.
+    existed_before = bool(_valid_index_rows())
 
     try:
-        # First apply builds the index.
+        # First apply builds the index (or finds it, when the schema has it).
         _run_in_autocommit(sql)
         first = _valid_index_rows()
         assert first == [True], f"expected one valid index after first run, got {first}"
@@ -346,7 +349,8 @@ def test_index_migration_runs_twice_yields_one_valid_index():
             f"got {second}"
         )
     finally:
-        _run_in_autocommit(f"DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME};")
+        if not existed_before:
+            _run_in_autocommit(f"DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME};")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -366,25 +370,45 @@ def test_status_submitted_at_query_uses_index_scan_not_seq_scan():
     """
     _require_postgres()
     sql = SCRIPT_PATH.read_text()
+    existed_before = bool(_valid_index_rows())
 
     try:
         _run_in_autocommit(sql)
+        assert _valid_index_rows() == [True], "the composite index must exist and be valid"
 
         previously_autocommit = connection.get_autocommit()
         connection.set_autocommit(True)
         try:
             with connection.cursor() as cursor:
                 cursor.execute("ANALYZE applications")
-                cursor.execute("SET enable_seqscan = off")
-                try:
+            # The real schema (Spec B task 6.2) also has idx_applications_status,
+            # which serves ``status = ?`` too, and the planner's pick between the
+            # two flips with the table's statistics (one failure in seven
+            # whole-tree runs). The question here is whether the composite index
+            # can serve the predicate, so any other non-constraint index leading
+            # with ``status`` is dropped inside a transaction that is rolled
+            # back, which restores it (Spec B task 6.5).
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "SELECT c.relname FROM pg_index i "
+                        "JOIN pg_class c ON c.oid = i.indexrelid "
+                        "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+                        "WHERE i.indrelid = 'applications'::regclass AND a.attname = 'status' "
+                        "AND c.relname <> %s AND NOT i.indisprimary AND NOT i.indisunique "
+                        "AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid)",
+                        [INDEX_NAME],
+                    )
+                    for (other_index,) in cursor.fetchall():
+                        cursor.execute(f'DROP INDEX "{other_index}"')
+                    cursor.execute("SET LOCAL enable_seqscan = off")
                     cursor.execute(
                         "EXPLAIN SELECT id FROM applications "
                         "WHERE status = 'submitted' "
                         "AND submitted_at >= TIMESTAMP '2020-01-01'"
                     )
                     plan = "\n".join(row[0] for row in cursor.fetchall())
-                finally:
-                    cursor.execute("SET enable_seqscan = on")
+                transaction.set_rollback(True)
         finally:
             connection.set_autocommit(previously_autocommit)
 
@@ -396,4 +420,5 @@ def test_status_submitted_at_query_uses_index_scan_not_seq_scan():
             f"plan was:\n{plan}"
         )
     finally:
-        _run_in_autocommit(f"DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME};")
+        if not existed_before:
+            _run_in_autocommit(f"DROP INDEX CONCURRENTLY IF EXISTS {INDEX_NAME};")
