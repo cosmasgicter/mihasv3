@@ -577,6 +577,8 @@ Every defect block has the same fields: bug condition, expected behaviour, root 
   ```
 
   `DISTINCT ON` picks exactly one current row per application (the newest), so the result is deterministic even for legacy rows where more than one identity type is current.
+
+  As committed (task 3.15, 2026-11-29): the trigger check in step 1 below found two BEFORE triggers on `applications` that write more than the snapshots, `update_applications_updated_at` (`updated_at = now()`) and `set_application_defaults_trigger` (a tracking code for a submitted row without one). Decided 2026-11-21 under the owner's full approval (option (a)): the two UPDATEs run inside one DO block that turns off exactly those two triggers when they exist with `tgenabled = 'O'` and turns back on only the ones it turned off, after `SET LOCAL lock_timeout = '10s'`. Submitted rows without a tracking code are left for a separate follow-up.
 - **Errors and validation:** none at runtime; the script is a no-op on a second run.
 - **Schema:** data only, additive (fills NULLs).
 - **Rollout / rollback:**

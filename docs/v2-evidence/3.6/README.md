@@ -9,10 +9,14 @@
 **Candidate base commit:** `bae29a28d9657f288b3339062adb31285959c966` (task-3.6
 tool/test files are working-tree additions — this task does not commit).
 **Schema fingerprint (release DB):**
-`sha256:c6fc9372921fb8681c446de6ccee6c87f6619eeecb245889d7c52cfcc9d5fdeb`
-(re-emitted 2026-11-21 by the finish-2026-11-21 run, problem 4, which added
-`application_number_sequences_race_safe.sql`; see the regeneration log at the
-foot of this file. Before that `sha256:a021666c5395…`, re-emitted 2026-11-08 by
+`sha256:3da11bf950683fc17905ff49793b2363b43653f3b327b4cd26076e51eae2212d`
+(re-emitted 2026-11-29 by the finish-2026-11-21 run, W4, after student-journey-repair
+task 3.15 changed `2026_11_02_01_repair_document_snapshot_presence.sql`; see the
+regeneration log at the foot of this file. Before that `sha256:2ce3f084…`,
+re-emitted 2026-11-22 when Spec B task 6.1 made `00_full_schema.sql` the verified
+Neon baseline; before that `sha256:c6fc93729…`, re-emitted 2026-11-21 by the
+finish-2026-11-21 run, problem 4, which added
+`application_number_sequences_race_safe.sql`. Before that `sha256:a021666c5395…`, re-emitted 2026-11-08 by
 student-journey-repair task 3.15, which added
 `2026_11_02_01_repair_document_snapshot_presence.sql`. Before that `sha256:771c69eaf448…`, the
 task-3.1 manifest fingerprint of the fresh-from-empty canonical-committed-path DB;
@@ -281,4 +285,19 @@ and the 38 applied rows. `--check-freshness` reports FRESHNESS OK. The fingerpri
 moves to `sha256:2ce3f084…` because the schema is now the real one; see
 `backend/scripts/BASELINE.md` for how it differs from the model-generated file.
 The neon-default report was not regenerated (no Neon access in this run).
+
+### Regeneration 2026-11-29 (finish-2026-11-21, W4: student-journey-repair task 3.15)
+
+Re-emitted by the same §5 path on a fresh `v2_mig_history_w4` (local Postgres
+17.12) because task 3.15 changed
+`2026_11_02_01_repair_document_snapshot_presence.sql`: it now turns off the two
+BEFORE triggers on `applications` for its two UPDATEs (decided 2026-11-21 under
+the owner's full approval). `apply_sql_migrations` applied 38 of 51 scripts with
+0 failures, and a second run reported "All 51 migrations already applied". The
+report still has **82** rows (36 June 2026+), and the only checksum that changed
+is that script's, `ea8180f93446…` to `909c72cb64ac…`. No database outside this
+machine recorded the old checksum: the Neon capture's migration history does not
+name the script, and production has been offline since before the script was
+added. `--check-freshness` reports FRESHNESS OK. The fingerprint moves to
+`sha256:3da11bf9…` with that checksum and the new `applied_at` values.
 

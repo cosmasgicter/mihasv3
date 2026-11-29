@@ -50,7 +50,9 @@ python3 backend/scripts/verify_migration.py
 - `applications.result_slip_url` and `extra_kyc_url` (`varchar(500)`) are
   presence markers holding the current document id, written in the document
   version transaction; `backend/scripts/2026_11_02_01_repair_document_snapshot_presence.sql`
-  repairs NULLs left by defect A-04 without touching `updated_at`.
+  repairs NULLs left by defect A-04 without changing `updated_at` or a tracking
+  code (it turns off the two BEFORE triggers on `applications` for its two
+  UPDATEs and back on, in one transaction).
 
 ## Existing Verification Assets
 
