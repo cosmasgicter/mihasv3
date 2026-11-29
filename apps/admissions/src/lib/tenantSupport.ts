@@ -40,7 +40,7 @@ export type TenantSupportKind = 'tenant_email' | 'platform_contact_page'
  * document profile, template, logo, and signature" — which is work only a school
  * operator can do, and naming it leaks the school's configuration state.
  */
-export type TenantSupportPurpose = 'payment' | 'official_document'
+export type TenantSupportPurpose = 'payment' | 'official_document' | 'assignment'
 
 const PURPOSE_DESCRIPTIONS: Record<
   TenantSupportPurpose,
@@ -59,6 +59,15 @@ const PURPOSE_DESCRIPTIONS: Record<
         ? `${school} admissions can issue this document for you.`
         : 'Admissions can issue this document for you.',
     platform: 'Tell us which document you need and we will arrange it for you.',
+  },
+  // Spec B task 6.5: the submission gate's ASSIGNMENT_UNAVAILABLE, a platform
+  // data problem the student cannot fix in the wizard.
+  assignment: {
+    tenant: (school) =>
+      school
+        ? `${school} admissions can check and correct the school assigned to your application.`
+        : 'Admissions can check and correct the school assigned to your application.',
+    platform: 'Tell us your programme and intake on the contact page and we will check the school assigned to your application.',
   },
 }
 

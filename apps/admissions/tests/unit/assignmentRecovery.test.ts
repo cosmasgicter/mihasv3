@@ -80,6 +80,42 @@ describe('resolveAssignmentRecovery', () => {
   })
 })
 
+describe('the submission assignment gate codes (Spec B 6.5)', () => {
+  it('narrows both codes', () => {
+    expect(asAssignmentFailureCode('ASSIGNMENT_REQUIRED')).toBe('ASSIGNMENT_REQUIRED')
+    expect(asAssignmentFailureCode('ASSIGNMENT_UNAVAILABLE')).toBe('ASSIGNMENT_UNAVAILABLE')
+    expect(getAssignmentFailureCode({ status: 409, data: { code: 'ASSIGNMENT_REQUIRED' } })).toBe('ASSIGNMENT_REQUIRED')
+  })
+
+  it('sends ASSIGNMENT_REQUIRED back to the programme step first', () => {
+    const guidance = resolveAssignmentRecovery({
+      code: 'ASSIGNMENT_REQUIRED',
+      programName: 'Nursing',
+      intakeName: 'July 2026',
+    })
+    expect(guidance.actions[0]).toBe('change-intake')
+    expect(guidance.message).toContain('programme step')
+    expect(guidance.message).toContain('the same ones are fine')
+  })
+
+  it('points ASSIGNMENT_UNAVAILABLE at tenant support first, with its wording', () => {
+    const guidance = resolveAssignmentRecovery({
+      code: 'ASSIGNMENT_UNAVAILABLE',
+      programName: 'Nursing',
+      intakeName: 'July 2026',
+      supportDescription: 'Example School admissions can check and correct the school assigned to your application.',
+    })
+    expect(guidance.actions[0]).toBe('contact-admissions')
+    expect(guidance.message).toContain('needs admissions to fix')
+    expect(guidance.message).toContain('Example School admissions can check and correct')
+  })
+
+  it('falls back to neutral wording when no support description is known', () => {
+    const guidance = resolveAssignmentRecovery({ code: 'ASSIGNMENT_UNAVAILABLE' })
+    expect(guidance.message).toContain('Admissions can check and correct the school assigned to your application.')
+  })
+})
+
 describe('buildAdmissionsMailto', () => {
   it('builds a mailto url with subject and body when an address is present', () => {
     const url = buildAdmissionsMailto({ email: 'admissions@example.edu', programName: 'Nursing', intakeName: 'July 2026' })

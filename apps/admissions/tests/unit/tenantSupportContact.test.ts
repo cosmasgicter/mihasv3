@@ -90,3 +90,25 @@ describe('resolveTenantSupportContact — neutral platform fallback', () => {
     expect(contact.description.trim().length).toBeGreaterThan(0)
   })
 })
+
+describe('resolveTenantSupportContact — the assignment purpose (Spec B 6.5)', () => {
+  it("names the resolved school's admissions, through its own address", () => {
+    const contact = resolveTenantSupportContact({
+      supportEmail: 'admissions@school.example',
+      brandName: 'Example School',
+      purpose: 'assignment',
+    })
+    expect(contact.kind).toBe('tenant_email')
+    expect(contact.href.startsWith('mailto:admissions@school.example')).toBe(true)
+    expect(contact.description).toBe(
+      'Example School admissions can check and correct the school assigned to your application.',
+    )
+  })
+
+  it('falls back to the contact page on the shared portal', () => {
+    const contact = resolveTenantSupportContact({ supportEmail: null, purpose: 'assignment' })
+    expect(contact.kind).toBe('platform_contact_page')
+    expect(contact.href).toBe('/contact')
+    expect(contact.description).toContain('contact page')
+  })
+})

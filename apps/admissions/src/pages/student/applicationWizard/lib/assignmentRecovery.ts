@@ -19,6 +19,9 @@ export const ASSIGNMENT_FAILURE_CODES = [
   'NO_ELIGIBLE_OFFERING',
   'OFFERING_NO_LONGER_AVAILABLE',
   'OFFERING_CAPACITY_FULL',
+  // Spec B task 6.5: submission refuses a draft without its four canonical ids.
+  'ASSIGNMENT_REQUIRED',
+  'ASSIGNMENT_UNAVAILABLE',
 ] as const
 
 export type AssignmentFailureCode = (typeof ASSIGNMENT_FAILURE_CODES)[number]
@@ -64,6 +67,12 @@ interface ResolveRecoveryArgs {
   code: AssignmentFailureCode | null
   programName?: string | null
   intakeName?: string | null
+  /**
+   * Who can fix a platform-side assignment problem, from
+   * `resolveTenantSupportContact({ purpose: 'assignment' })`. Used by
+   * `ASSIGNMENT_UNAVAILABLE`, which the student cannot fix in the wizard.
+   */
+  supportDescription?: string | null
 }
 
 /**
@@ -74,11 +83,28 @@ export function resolveAssignmentRecovery({
   code,
   programName,
   intakeName,
+  supportDescription,
 }: ResolveRecoveryArgs): AssignmentRecoveryGuidance {
   const program = programName?.trim() || 'this programme'
   const intake = intakeName?.trim() || 'this intake'
 
   switch (code) {
+    case 'ASSIGNMENT_REQUIRED':
+      return {
+        code,
+        title: 'Confirm your assigned school',
+        message: `No school is assigned to your application for ${program} (${intake}) yet. Your details are saved. Go back to the programme step, choose your programme and intake (the same ones are fine), and continue to confirm your assigned school.`,
+        actions: ['change-intake', 'contact-admissions'],
+      }
+    case 'ASSIGNMENT_UNAVAILABLE':
+      return {
+        code,
+        title: "We couldn't confirm your school",
+        message: `We could not confirm the school assigned to your application for ${program} (${intake}). Your details are saved, but this needs admissions to fix. ${
+          supportDescription?.trim() || 'Admissions can check and correct the school assigned to your application.'
+        }`,
+        actions: ['contact-admissions', 'change-intake'],
+      }
     case 'NO_ELIGIBLE_OFFERING':
       return {
         code,

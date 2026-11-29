@@ -32,6 +32,7 @@ import {
   type AssignmentRecoveryGuidance,
 } from '../lib/assignmentRecovery'
 import {
+  persistedSelectionFromRecord,
   resolveSelectionChangeIntent,
   resolveSelectionChangeRecovery,
   type SelectionChangeRecovery,
@@ -421,6 +422,7 @@ const useWizardController = (): UseWizardControllerResult => {
     assignmentPreviewError,
     assignmentRecovery,
     assignmentContactMailto,
+    assignmentSupportDescription,
     assignmentInterestRecorded,
     joinAssignmentInterestList,
     refetchAssignmentPreview,
@@ -486,16 +488,8 @@ const useWizardController = (): UseWizardControllerResult => {
     persisted: Record<string, unknown> | null | undefined
     target: TargetSelection
   }): Promise<{ ok: true; changed: boolean } | { ok: false; recovery: SelectionChangeRecovery }> => {
-    const record = (persisted ?? {}) as Record<string, unknown>
     const intent = resolveSelectionChangeIntent({
-      persisted: {
-        programId: typeof record.program_id === 'string' ? record.program_id : null,
-        intakeId: typeof record.intake_id === 'string' ? record.intake_id : null,
-        programName: typeof record.program === 'string' ? record.program : null,
-        intakeName: typeof record.intake === 'string' ? record.intake : null,
-        assignmentVersion:
-          typeof record.assignment_version === 'number' ? record.assignment_version : null,
-      },
+      persisted: persistedSelectionFromRecord(persisted),
       target,
     })
     if (intent.kind === 'noop') return { ok: true, changed: false }
@@ -1034,6 +1028,7 @@ const useWizardController = (): UseWizardControllerResult => {
     setSuccess,
     setSubmittedApplication,
     setSubmitAssignmentFailureCode,
+    assignmentSupportDescription,
     clearStaleApplicationReference,
     goToStep,
     showError,

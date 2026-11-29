@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest'
 import {
   SELECTION_CHANGE_CODES,
   getSelectionChangeCode,
+  persistedSelectionFromRecord,
   resolveSelectionChangeIntent,
   resolveSelectionChangeRecovery,
 } from '@/pages/student/applicationWizard/lib/selectionChange'
@@ -37,7 +38,8 @@ describe('resolveSelectionChangeIntent', () => {
   it('is a no-op when the draft already holds the target canonical selection', () => {
     expect(
       resolveSelectionChangeIntent({
-        persisted: { programId: 'prog-b', intakeId: 'intake-b' },
+        // Spec B 6.5: "holds the selection" means all four canonical ids.
+        persisted: { programId: 'prog-b', intakeId: 'intake-b', offeringId: 'off-b', institutionId: 'inst-1' },
         target,
       }),
     ).toEqual({ kind: 'noop' })
@@ -75,7 +77,11 @@ describe('resolveSelectionChangeIntent', () => {
     })
   })
 
-  it('treats a legacy draft with matching display labels as a no-op (server repairs it)', () => {
+  it('sends the reroute for a legacy draft with matching display labels (only the reroute repairs it)', () => {
+    // Spec B 6.5 (decided 2026-11-29 under the owner's full approval): the server
+    // completes a legacy draft's assignment only through this command (its
+    // `canonicalization` case), and a draft without its canonical ids can never be
+    // submitted (ASSIGNMENT_REQUIRED). Before, this was a no-op.
     expect(
       resolveSelectionChangeIntent({
         persisted: {
@@ -86,7 +92,7 @@ describe('resolveSelectionChangeIntent', () => {
         },
         target,
       }),
-    ).toEqual({ kind: 'noop' })
+    ).toEqual({ kind: 'change', programId: 'prog-b', intakeId: 'intake-b' })
   })
 
   it('sends the reroute for a legacy draft whose display selection changed', () => {
@@ -133,6 +139,67 @@ describe('resolveSelectionChangeIntent', () => {
         target,
       }),
     ).toEqual({ kind: 'change', programId: 'prog-b', intakeId: 'intake-b' })
+  })
+})
+
+describe('the persisted selection, read from the server draft record (Spec B 6.5)', () => {
+  const fullRecord = {
+    id: 'app-1',
+    program_id: 'prog-b',
+    intake_id: 'intake-b',
+    program_offering_id: 'off-b',
+    institution_id: 'inst-1',
+    program: 'Diploma in Pharmacy',
+    intake: 'July 2027',
+    assignment_version: 2,
+  }
+
+  it('sends nothing for a draft that holds all four ids and the target selection', () => {
+    expect(
+      resolveSelectionChangeIntent({ persisted: persistedSelectionFromRecord(fullRecord), target }),
+    ).toEqual({ kind: 'noop' })
+  })
+
+  it('still reroutes a fully assigned draft whose selection moved', () => {
+    expect(
+      resolveSelectionChangeIntent({
+        persisted: persistedSelectionFromRecord({ ...fullRecord, intake_id: 'intake-a' }),
+        target,
+      }),
+    ).toEqual({ kind: 'change', programId: 'prog-b', intakeId: 'intake-b', assignmentVersion: 2 })
+  })
+
+  it('repairs a legacy draft record with matching labels and no canonical ids', () => {
+    const legacy = {
+      ...fullRecord,
+      program_id: null,
+      intake_id: null,
+      program_offering_id: null,
+      institution_id: null,
+    }
+    expect(
+      resolveSelectionChangeIntent({ persisted: persistedSelectionFromRecord(legacy), target }),
+    ).toEqual({ kind: 'change', programId: 'prog-b', intakeId: 'intake-b', assignmentVersion: 2 })
+  })
+
+  it('repairs a partially assigned draft record (programme and intake ids, no offering)', () => {
+    const partial = { ...fullRecord, program_offering_id: null, institution_id: null }
+    expect(
+      resolveSelectionChangeIntent({ persisted: persistedSelectionFromRecord(partial), target }),
+    ).toEqual({ kind: 'change', programId: 'prog-b', intakeId: 'intake-b', assignmentVersion: 2 })
+  })
+
+  it('reads blank ids as missing and tolerates an absent record', () => {
+    expect(persistedSelectionFromRecord({ ...fullRecord, institution_id: '  ' }).institutionId).toBeNull()
+    expect(persistedSelectionFromRecord(null)).toEqual({
+      programId: null,
+      intakeId: null,
+      offeringId: null,
+      institutionId: null,
+      programName: null,
+      intakeName: null,
+      assignmentVersion: null,
+    })
   })
 })
 

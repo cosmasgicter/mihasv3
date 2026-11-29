@@ -23,8 +23,10 @@
 import { useCallback, useEffect, useMemo } from 'react'
 
 import { catalogData } from '@/data/catalog'
+import { usePortalBrand } from '@/hooks/usePortalBrand'
 import { getBestValue, getUserMetadata } from '@/hooks/useProfileAutoPopulation'
 import { getCanonicalResidenceCountry } from '@/lib/profileFieldMapping'
+import { resolveTenantSupportContact } from '@/lib/tenantSupport'
 import { toError } from '@/lib/toError'
 import type { User } from '@/types/auth'
 
@@ -109,7 +111,33 @@ export function useWizardAssignment({
   // recent, decisive signal.
   const previewFailureCode = getAssignmentFailureCode(assignmentPreviewErrorRaw)
   const activeAssignmentFailureCode = submitAssignmentFailureCode ?? previewFailureCode
-  const assignmentContactMailto = useMemo(
+  // ASSIGNMENT_UNAVAILABLE (Spec B task 6.5) is platform data the student cannot
+  // fix, so its message and contact point at tenant support, resolved from the
+  // host context the one way the platform resolves it.
+  const { brandName: portalBrandName, supportEmail: portalSupportEmail } = usePortalBrand()
+  const assignmentSupport = useMemo(
+    () =>
+      resolveTenantSupportContact({
+        supportEmail: portalSupportEmail,
+        brandName: portalBrandName,
+        purpose: 'assignment',
+        subject: 'Help with the school assigned to my application',
+        bodyLines: [
+          `Programme: ${assignmentPreview?.program_name ?? selectedProgramDetails?.name ?? 'not shown'}`,
+          `Intake: ${assignmentPreview?.intake_name ?? intakes.find(intake => intake.id === selectedIntake)?.name ?? 'not shown'}`,
+        ],
+      }),
+    [
+      portalSupportEmail,
+      portalBrandName,
+      assignmentPreview?.program_name,
+      assignmentPreview?.intake_name,
+      selectedProgramDetails?.name,
+      intakes,
+      selectedIntake,
+    ],
+  )
+  const admissionsContactMailto = useMemo(
     () =>
       buildAdmissionsMailto({
         email:
@@ -129,6 +157,9 @@ export function useWizardAssignment({
       selectedProgramDetails?.name,
     ],
   )
+  const assignmentContactMailto =
+    activeAssignmentFailureCode === 'ASSIGNMENT_UNAVAILABLE' ? assignmentSupport.href : admissionsContactMailto
+  const assignmentSupportDescription = assignmentSupport.description
   const assignmentRecovery: AssignmentRecoveryGuidance | null = useMemo(() => {
     // Only surface recovery when there is an actual failure: a stable code, or
     // a transient preview error while ids are present and nothing resolved.
@@ -142,6 +173,7 @@ export function useWizardAssignment({
       intakeName:
         assignmentPreview?.intake_name ??
         intakes.find(intake => intake.id === selectedIntake)?.name,
+      supportDescription: assignmentSupportDescription,
     })
   }, [
     activeAssignmentFailureCode,
@@ -152,6 +184,7 @@ export function useWizardAssignment({
     selectedProgramDetails?.name,
     intakes,
     selectedIntake,
+    assignmentSupportDescription,
   ])
   const assignmentInterestRecorded = useMemo(() => {
     void assignmentInterestTick
@@ -170,9 +203,15 @@ export function useWizardAssignment({
   }, [selectedProgram, selectedIntake, activeAssignmentFailureCode, showSuccess])
 
   // Clear a stale submit-time failure once the student changes their selection
-  // and a fresh assignment resolves successfully.
+  // and a fresh assignment resolves successfully. ASSIGNMENT_UNAVAILABLE stays:
+  // a resolving preview does not repair the draft's platform data, and its
+  // recovery panel carries the tenant support contact.
   useEffect(() => {
-    if (assignmentResolved && submitAssignmentFailureCode) {
+    if (
+      assignmentResolved &&
+      submitAssignmentFailureCode &&
+      submitAssignmentFailureCode !== 'ASSIGNMENT_UNAVAILABLE'
+    ) {
       setSubmitAssignmentFailureCode(null)
     }
   }, [assignmentResolved, submitAssignmentFailureCode])
@@ -184,6 +223,7 @@ export function useWizardAssignment({
     assignmentPreviewError,
     assignmentRecovery,
     assignmentContactMailto,
+    assignmentSupportDescription,
     assignmentInterestRecorded,
     joinAssignmentInterestList,
     refetchAssignmentPreview,

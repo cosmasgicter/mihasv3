@@ -71,6 +71,8 @@ export interface UseWizardSubmissionParams {
   setSuccess: (value: boolean) => void
   setSubmittedApplication: React.Dispatch<React.SetStateAction<SubmittedApplicationSummary | null>>
   setSubmitAssignmentFailureCode: (code: AssignmentFailureCode | null) => void
+  /** Tenant support wording for ASSIGNMENT_UNAVAILABLE (`resolveTenantSupportContact`, Spec B 6.5). */
+  assignmentSupportDescription?: string | null
   clearStaleApplicationReference: (staleApplicationId: string, message?: string) => void
   goToStep: (index: number) => void
   showError: (message: string) => void
@@ -93,6 +95,7 @@ export function useWizardSubmission({
   setSuccess,
   setSubmittedApplication,
   setSubmitAssignmentFailureCode,
+  assignmentSupportDescription,
   clearStaleApplicationReference,
   goToStep,
   showError,
@@ -239,6 +242,7 @@ export function useWizardSubmission({
           code: failureCode,
           programName: selectedProgramDetails?.name,
           intakeName: intakes.find(intake => intake.id === getValues('intake'))?.name,
+          supportDescription: assignmentSupportDescription,
         })
         message = recovery.message
         goToStep(getStepIndexByKey('assignedSchool'))
@@ -278,7 +282,10 @@ export function useWizardSubmission({
   // setters, refs and `queryClient` are stable identities and were not listed
   // before the move either; adding them would change when the callback is
   // rebuilt, which is a behaviour change this lift is not allowed to make.
-  }, [computeReadiness, applicationId, submitApplicationMutation, user?.id, showError, showSuccess, queryClient, clearStaleApplicationReference, goToStep, selectedProgramDetails, intakes, getValues, draftMachine])
+  // `assignmentSupportDescription` is the one addition (Spec B 6.5): the
+  // ASSIGNMENT_UNAVAILABLE message reads it, so a stale value would name the
+  // wrong support contact.
+  }, [computeReadiness, applicationId, submitApplicationMutation, user?.id, showError, showSuccess, queryClient, clearStaleApplicationReference, goToStep, selectedProgramDetails, intakes, getValues, draftMachine, assignmentSupportDescription])
 
   return { handleSubmitApplication }
 }

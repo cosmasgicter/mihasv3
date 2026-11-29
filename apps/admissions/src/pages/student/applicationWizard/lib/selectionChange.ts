@@ -26,10 +26,36 @@
 export interface PersistedSelection {
   programId?: string | null
   intakeId?: string | null
+  /** The assigned school offering and its institution: the other two canonical ids. */
+  offeringId?: string | null
+  institutionId?: string | null
   /** Display snapshots — the only identity a pre-canonical legacy draft has. */
   programName?: string | null
   intakeName?: string | null
   assignmentVersion?: number | null
+}
+
+const idOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value : null
+
+/**
+ * The persisted selection of a draft, read from the server's draft record
+ * (`program_id`, `intake_id`, `program_offering_id`, `institution_id`, the
+ * display snapshots and `assignment_version`).
+ */
+export function persistedSelectionFromRecord(
+  record: Record<string, unknown> | null | undefined,
+): PersistedSelection {
+  const row = record ?? {}
+  return {
+    programId: idOrNull(row.program_id),
+    intakeId: idOrNull(row.intake_id),
+    offeringId: idOrNull(row.program_offering_id),
+    institutionId: idOrNull(row.institution_id),
+    programName: typeof row.program === 'string' ? row.program : null,
+    intakeName: typeof row.intake === 'string' ? row.intake : null,
+    assignmentVersion: typeof row.assignment_version === 'number' ? row.assignment_version : null,
+  }
 }
 
 /** The canonical selection the student has chosen in the wizard. */
@@ -46,17 +72,19 @@ export type SelectionChangeIntent =
   /** Send the reroute command (canonical ids only). */
   | { kind: 'change'; programId: string; intakeId: string; assignmentVersion?: number }
 
-const norm = (value?: string | null) => String(value ?? '').trim().toLowerCase()
-
 /**
  * Decide whether the wizard must send the reroute command.
  *
- * A reroute is sent when the target canonical ids differ from the persisted
- * ones, or when the draft has no canonical ids at all *and* its display
- * snapshots differ from the target (a legacy draft whose selection changed).
- * A legacy draft whose display selection is unchanged is left alone — the
- * server repairs its canonical identity through its own canonicalisation path,
- * and the wizard should not turn a page-advance into an assignment command.
+ * A draft that holds all four canonical ids (programme, intake, offering,
+ * institution) is rerouted only when the target programme or intake differs,
+ * so an unchanged selection sends nothing. A draft missing any of the four is
+ * always rerouted, whether or not its display labels match: the server can
+ * only complete a draft's assignment through this command (a legacy draft with
+ * matching labels is its `canonicalization` case, allowed even with payment
+ * activity), and a draft without all four ids can never be submitted
+ * (`ASSIGNMENT_REQUIRED`, Spec B task 6.5, decided 2026-11-29 under the
+ * owner's full approval). The command is sent from the step transition only,
+ * never from autosave.
  */
 export function resolveSelectionChangeIntent({
   persisted,
@@ -76,21 +104,15 @@ export function resolveSelectionChangeIntent({
       : {}),
   }
 
-  const hasCanonical = Boolean(persisted.programId && persisted.intakeId)
-  if (hasCanonical) {
-    const same =
-      String(persisted.programId) === String(target.programId) &&
-      String(persisted.intakeId) === String(target.intakeId)
-    return same ? { kind: 'noop' } : change
-  }
+  const fullyAssigned = Boolean(
+    persisted.programId && persisted.intakeId && persisted.offeringId && persisted.institutionId,
+  )
+  if (!fullyAssigned) return change
 
-  // Legacy / not-yet-canonical draft: compare what identity it does have.
-  const displayKnown = Boolean(norm(persisted.programName) || norm(persisted.intakeName))
-  if (!displayKnown) return change
-  const displaySame =
-    norm(persisted.programName) === norm(target.programName) &&
-    norm(persisted.intakeName) === norm(target.intakeName)
-  return displaySame ? { kind: 'noop' } : change
+  const same =
+    String(persisted.programId) === String(target.programId) &&
+    String(persisted.intakeId) === String(target.intakeId)
+  return same ? { kind: 'noop' } : change
 }
 
 /** Stable backend codes the reroute command can reject with. */
