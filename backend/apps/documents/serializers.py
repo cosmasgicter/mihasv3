@@ -6,7 +6,7 @@ Requirements: 6.1, 6.2, 6.4
 
 from rest_framework import serializers
 
-from apps.documents.models import ApplicationDocument, Payment, ProgramFee
+from apps.documents.models import PROGRAM_FEE_TYPES, ApplicationDocument, Payment, ProgramFee
 
 
 class DocumentUploadSerializer(serializers.Serializer):
@@ -197,7 +197,7 @@ class ProgramFeeSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate_fee_type(self, value):
-        if value not in ("application", "tuition"):
+        if value not in PROGRAM_FEE_TYPES:
             raise serializers.ValidationError("fee_type must be 'application' or 'tuition'.")
         return value
 

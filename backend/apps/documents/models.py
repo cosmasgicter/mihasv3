@@ -339,6 +339,20 @@ class FeeQuote(models.Model):
         )
 
 
+#: The fee types the fee write API and the admin UI accept (truth map
+#: "Program fee types"; frontend mirrors in ``pages/admin/ProgramFees.tsx`` and
+#: ``pages/admin/tenants/onboardingCatalogSteps.tsx``).
+PROGRAM_FEE_TYPES = ("application", "tuition")
+
+#: Allowed by ``program_fees_fee_type_check`` and read by the late-fee gate in
+#: ``apps/applications/services.py``, but deliberately not writable: there is no
+#: configuration path and no payment path for it, so a row would refuse every
+#: late submission with LATE_FEE_REQUIRED. Do not configure until the late-fee
+#: feature is finished (Spec B task 6.5, decided 2026-11-29 under the owner's
+#: full approval).
+RESERVED_FEE_TYPES = ("late_application",)
+
+
 class ProgramFee(models.Model):
     """Maps to 'program_fees' table."""
 

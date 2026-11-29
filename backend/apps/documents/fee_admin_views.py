@@ -53,7 +53,7 @@ from apps.catalog.permissions import HasTenantCapability
 from apps.catalog.tenant_audit_service import ACTION_FEE_EXPORTED, TenantAuditService
 from apps.common.openapi_helpers import ErrorResponseSerializer
 from apps.common.pagination import StandardPagination
-from apps.documents.models import ProgramFee
+from apps.documents.models import PROGRAM_FEE_TYPES, ProgramFee
 from apps.documents.settlement_service import (
     EXPORT_ROW_LIMIT,
     PLATFORM_ONLY_FEE_FIELDS,
@@ -65,7 +65,7 @@ from apps.documents.settlement_service import (
 
 logger = logging.getLogger(__name__)
 
-FEE_TYPES = ("application", "tuition")
+FEE_TYPES = PROGRAM_FEE_TYPES
 RESIDENCY_CATEGORIES = ("local", "international")
 
 

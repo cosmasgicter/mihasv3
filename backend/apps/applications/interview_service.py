@@ -31,8 +31,14 @@ APPLICATION_CONFLICT_HOURS = 2
 # Interviewer conflict window for the same admin (Req 2.4).
 INTERVIEWER_CONFLICT_HOURS = 1
 
-# Valid interview modes (Req 2.9).
+# Valid interview modes (Req 2.9). The canonical set the product writes and the
+# frontend offers (truth map "Interview modes").
 VALID_MODES = {"virtual", "phone", "in_person"}
+
+# Allowed by ``application_interviews_mode_check`` but never written: rows from
+# before the product used 'virtual' may hold 'online' (Spec B task 6.5,
+# backend/scripts/2026_11_22_03_widen_checks_to_product_values.sql).
+LEGACY_MODES = frozenset({"online"})
 
 # Simple URL pattern for virtual mode validation (Req 2.10).
 _URL_PATTERN = re.compile(r"https?://\S+", re.IGNORECASE)
