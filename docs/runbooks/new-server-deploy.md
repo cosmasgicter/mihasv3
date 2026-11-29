@@ -148,22 +148,30 @@ bucket. Then, before anything runs `backup-db.sh` on the new server, do one of t
 
   ```bash
   cd ~/mihas
-  aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/
-  # copy each top-level dump to kept/ (safe to run again)
-  aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/ | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $4}' |
-    while read -r key; do
-      aws s3 cp --profile r2 "s3://<BACKUP_BUCKET>/${key}" "s3://<BACKUP_BUCKET>/kept/${key}"
-    done
-  # "copy confirmed" only when every top-level dump is in kept/ under its name, with its size
-  missing="$(comm -23 \
-    <(aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/ | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $3, $4}' | sort) \
+  # the top-level dumps, one "size name" line each; a failed listing leaves the list empty
+  if top="$(aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/)"; then
+    dumps="$(printf '%s\n' "$top" | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $3, $4}' | sort)"
+  else
+    dumps=""; echo "listing s3://<BACKUP_BUCKET>/ failed: check the bucket name and the r2 profile" >&2
+  fi
+  echo "top-level dumps found: $(printf '%s' "$dumps" | grep -c .)"
+  # copy each one to kept/ (safe to run again)
+  printf '%s\n' "$dumps" | while read -r size key; do
+    [ -n "$key" ] && aws s3 cp --profile r2 "s3://<BACKUP_BUCKET>/${key}" "s3://<BACKUP_BUCKET>/kept/${key}"
+  done
+  # "copy confirmed" only when dumps were found and each one is in kept/ under its name, with its size
+  missing="$(comm -23 <(printf '%s\n' "$dumps") \
     <(aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/kept/ | awk '$4 != "" {print $3, $4}' | sort))"
-  if [ -z "$missing" ]; then echo "copy confirmed"; else printf 'not in kept/ (size, name):\n%s\n' "$missing"; fi
+  if [ -z "$dumps" ]; then echo "copy NOT confirmed: no top-level dump found" >&2
+  elif [ -z "$missing" ]; then echo "copy confirmed"
+  else printf 'not in kept/ (size, name):\n%s\n' "$missing"; fi
   ```
 
-  Copy them one by one, as above: a recursive copy with `--include` filters also matches
-  the copies already under `kept/` (aws-cli matches the filters against the destination
-  path too), so a second run nests them under `kept/kept/`.
+  The block confirms nothing when the listing fails (a mistyped bucket name, a profile
+  error) or finds no dump. If the old server really left none, there is nothing to keep.
+  Copy the dumps one by one, as above: a recursive copy with `--include` filters also
+  matches the copies already under `kept/` (aws-cli matches the filters against the
+  destination path too), so a second run nests them under `kept/kept/`.
 
 - **Or give the new server its own bucket:** set `BACKUP_BUCKET` in the new `.env` to a
   bucket the old server never used (`configure-r2-profile.sh` creates it when the key is
