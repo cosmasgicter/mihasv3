@@ -9,10 +9,12 @@
 **Candidate base commit:** `bae29a28d9657f288b3339062adb31285959c966` (task-3.6
 tool/test files are working-tree additions — this task does not commit).
 **Schema fingerprint (release DB):**
-`sha256:3da11bf950683fc17905ff49793b2363b43653f3b327b4cd26076e51eae2212d`
-(re-emitted 2026-11-29 by the finish-2026-11-21 run, W4, after student-journey-repair
-task 3.15 changed `2026_11_02_01_repair_document_snapshot_presence.sql`; see the
-regeneration log at the foot of this file. Before that `sha256:2ce3f084…`,
+`sha256:333340c2c25f628e2a7a50bed6d52cd31c08683eb2dbc1b914db2faa5244d367`
+(re-emitted 2026-11-29 by the finish-2026-11-21 run, W4, after Spec B task 6.5 changed
+`2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` and
+`2026_11_22_02_fk_covering_indexes.sql`; see the regeneration log at the foot of this file.
+Before that `sha256:3da11bf9…`, re-emitted the same day after student-journey-repair
+task 3.15 changed `2026_11_02_01_repair_document_snapshot_presence.sql`. Before that `sha256:2ce3f084…`,
 re-emitted 2026-11-22 when Spec B task 6.1 made `00_full_schema.sql` the verified
 Neon baseline; before that `sha256:c6fc93729…`, re-emitted 2026-11-21 by the
 finish-2026-11-21 run, problem 4, which added
@@ -301,3 +303,16 @@ name the script, and production has been offline since before the script was
 added. `--check-freshness` reports FRESHNESS OK. The fingerprint moves to
 `sha256:3da11bf9…` with that checksum and the new `applied_at` values.
 
+
+### Regeneration 2026-11-29, second (finish-2026-11-21, W4: Spec B task 6.5 conditions)
+
+Re-emitted by the same §5 path because two task 6.5 scripts changed under the conditions
+decided 2026-11-21 under the owner's full approval:
+`2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` now converts with
+`USING <column> AT TIME ZONE 'UTC'` after `SET LOCAL lock_timeout`, and carries a
+`-- migration:allow-non-additive:` waiver (the sweep prints it), and
+`2026_11_22_02_fk_covering_indexes.sql` is now a plain, transactional `CREATE INDEX IF NOT
+EXISTS`. Still 82 rows (36 June 2026+); the only checksums that changed are those two
+(`9629c1714028…` to `921e1dc6d498…`, `0452508dcdfe…` to `8575b825d238…`). Neither script is
+in the Neon capture's migration history or on any database outside this machine.
+`--check-freshness` reports FRESHNESS OK, and the fingerprint moves to `sha256:333340c2…`.

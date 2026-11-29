@@ -17,17 +17,25 @@
 -- scripts ran (CREATE TABLE IF NOT EXISTS skipped them), so the scripts' own
 -- indexes were never the only source; see backend/scripts/BASELINE.md.
 --
--- Additive and idempotent: CREATE INDEX CONCURRENTLY IF NOT EXISTS, run by the
--- runner's split-phase path (autocommit, then an indisvalid check, then the
--- migration_history row). Names follow idx_<table>_<column>, the convention of
--- 2026_05_22_fk_index_backfill.sql and 2026_06_25_01_multi_tenant_fk_index_backfill.sql.
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_document_upload_stages_document_id
+-- Additive and idempotent: CREATE INDEX IF NOT EXISTS. Plain, not CONCURRENTLY
+-- (decided 2026-11-21 under the owner's full approval): the four tables are
+-- small, so the runner applies this file in its one transaction together with
+-- the migration_history row, and a failure leaves no half-built index behind.
+-- A plain build blocks writes to each table while it runs; at the new server's
+-- first boot it runs before traffic. `lock_timeout` makes the script give up
+-- after 10 seconds instead of waiting behind another session. Names follow
+-- idx_<table>_<column>, the convention of 2026_05_22_fk_index_backfill.sql,
+-- 2026_06_25_01_multi_tenant_fk_index_backfill.sql and
+-- 2026_07_20_01_tenant_onboarding.sql.
+SET LOCAL lock_timeout = '10s';
+
+CREATE INDEX IF NOT EXISTS idx_document_upload_stages_document_id
     ON document_upload_stages (document_id);
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_payment_fee_quotes_fee_schedule_id
+CREATE INDEX IF NOT EXISTS idx_payment_fee_quotes_fee_schedule_id
     ON payment_fee_quotes (fee_schedule_id);
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_payment_fee_quotes_program_offering_id
+CREATE INDEX IF NOT EXISTS idx_payment_fee_quotes_program_offering_id
     ON payment_fee_quotes (program_offering_id);
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tenant_onboarding_created_by_id
+CREATE INDEX IF NOT EXISTS idx_tenant_onboarding_created_by_id
     ON tenant_onboarding (created_by_id);
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tenant_staff_invitations_invited_by_id
+CREATE INDEX IF NOT EXISTS idx_tenant_staff_invitations_invited_by_id
     ON tenant_staff_invitations (invited_by_id);

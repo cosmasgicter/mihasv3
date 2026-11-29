@@ -5,8 +5,8 @@
 - **Environment label:** release-canonical-committed-path
 - **Environment identity:** `host=127.0.0.1 db=v2_mig_history_w4`
 - **Vendor / server:** postgresql 17.12 (Debian 17.12-1.pgdg13+1)
-- **Schema fingerprint:** `sha256:3da11bf950683fc17905ff49793b2363b43653f3b327b4cd26076e51eae2212d`
-- **Generated at:** 2026-11-29T12:21:11.895231+00:00
+- **Schema fingerprint:** `sha256:333340c2c25f628e2a7a50bed6d52cd31c08683eb2dbc1b914db2faa5244d367`
+- **Generated at:** 2026-11-29T13:27:55.495577+00:00
 - **Total migrations:** 82 (**36** are June 2026 or later)
 
 | Migration | June 2026+ | Checksum (sha256) | Applied (UTC) |
@@ -55,41 +55,41 @@
 | `seed_and_normalize_data.sql` |  | — | — |
 | `seed_program_intakes_and_requirements.sql` |  | — | — |
 | `system_actor_seed.sql` |  | — | — |
-| `2026_06_08_00_canonical_programs_id_default.sql` | ✅ | `a66ba52e5d8f82ba…` | 2026-11-29T12:21:10.535280+00:00 |
-| `2026_06_08_01_multi_tenant_beanola_admissions.sql` | ✅ | `7f0e69390dffe8c1…` | 2026-11-29T12:21:10.548743+00:00 |
-| `2026_06_08_03_institution_document_profiles.sql` | ✅ | `8a4007e90d586323…` | 2026-11-29T12:21:10.565804+00:00 |
-| `2026_06_08_04_communication_templates_tenant.sql` | ✅ | `168fcfab5df7ad7f…` | 2026-11-29T12:21:10.569830+00:00 |
-| `2026_06_08_student_number.sql` | ✅ | `57165411afb50e35…` | 2026-11-29T12:21:10.571618+00:00 |
-| `2026_06_18_01_institution_domain_lifecycle.sql` | ✅ | `052aedf1047154d9…` | 2026-11-29T12:21:10.574726+00:00 |
-| `2026_06_25_01_multi_tenant_fk_index_backfill.sql` | ✅ | `7b8a185d8019e328…` | 2026-11-29T12:21:10.581643+00:00 |
-| `2026_06_25_02_jobs_ops_scaffold_tables.sql` | ✅ | `21f5db3627ca9c9e…` | 2026-11-29T12:21:10.590694+00:00 |
-| `2026_07_16_01_canonical_assignment_expand.sql` | ✅ | `c35c29796e02b9a9…` | 2026-11-29T12:21:10.591396+00:00 |
-| `2026_07_16_02_canonical_assignment_backfill.sql` | ✅ | `92d8d09e3d757547…` | 2026-11-29T12:21:10.594693+00:00 |
-| `2026_07_16_03_canonical_assignment_validate.sql` | ✅ | `c1100026111b7d6e…` | 2026-11-29T12:21:10.598813+00:00 |
-| `2026_07_17_01_integrity_constraints_expand.sql` | ✅ | `fa13a52246e30e8f…` | 2026-11-29T12:21:10.601425+00:00 |
-| `2026_07_17_02_communication_template_unique_switch.sql` | ✅ | `80bcffd8cdfdd148…` | 2026-11-29T12:21:10.604612+00:00 |
-| `2026_07_18_01_tenant_fk_validate.sql` | ✅ | `c60fc91154c7f1f2…` | 2026-11-29T12:21:10.605851+00:00 |
-| `2026_07_19_01_payments_documents_expand.sql` | ✅ | `861cdec7fb24ea45…` | 2026-11-29T12:21:10.611294+00:00 |
-| `2026_07_19_02_payments_documents_backfill.sql` | ✅ | `f07b48b821b33e76…` | 2026-11-29T12:21:10.617089+00:00 |
-| `2026_07_19_03_payments_documents_validate.sql` | ✅ | `757c02c44883b13a…` | 2026-11-29T12:21:10.620442+00:00 |
-| `2026_07_20_01_tenant_onboarding.sql` | ✅ | `570474d14cf390b8…` | 2026-11-29T12:21:10.624136+00:00 |
-| `2026_07_21_01_tenant_staff_invitations.sql` | ✅ | `e2c6a9fbd2af1f71…` | 2026-11-29T12:21:10.625774+00:00 |
-| `2026_07_22_01_tenant_change_requests.sql` | ✅ | `8f83fb165767901f…` | 2026-11-29T12:21:10.627357+00:00 |
-| `2026_07_23_01_application_assignment_snapshot.sql` | ✅ | `e5e514adfc4b19b0…` | 2026-11-29T12:21:10.628717+00:00 |
-| `2026_07_24_01_application_draft_name.sql` | ✅ | `305f8ee21b07535e…` | 2026-11-29T12:21:10.629483+00:00 |
-| `2026_07_25_01_canonical_subject_catalog.sql` | ✅ | `64c2550009c138a3…` | 2026-11-29T12:21:10.634808+00:00 |
-| `2026_07_26_01_document_evidence_lifecycle.sql` | ✅ | `4daf5f9ce42ccda7…` | 2026-11-29T12:21:10.636249+00:00 |
-| `2026_07_26_02_document_current_slot_alignment.sql` | ✅ | `c40ff6bac9a65baf…` | 2026-11-29T12:21:10.641759+00:00 |
-| `2026_07_30_01_payment_fee_quotes.sql` | ✅ | `3b8979de1449019d…` | 2026-11-29T12:21:10.643586+00:00 |
-| `2026_08_06_01_admin_saved_filters.sql` | ✅ | `5547808b8033ee25…` | 2026-11-29T12:21:10.648071+00:00 |
-| `2026_08_09_01_application_tracking_secret.sql` | ✅ | `3cc2e7416ecd2ee3…` | 2026-11-29T12:21:10.650147+00:00 |
-| `2026_08_12_01_tenant_new_table_fk_validate.sql` | ✅ | `e4650ba53dcfcb5c…` | 2026-11-29T12:21:10.651676+00:00 |
-| `2026_08_13_01_widen_application_snapshot_columns.sql` | ✅ | `a53d8a78e95d8cec…` | 2026-11-29T12:21:10.654426+00:00 |
-| `2026_08_14_01_neutral_platform_communication_templates.sql` | ✅ | `3f6823fea9ef87af…` | 2026-11-29T12:21:10.660789+00:00 |
-| `2026_08_15_01_widen_application_intake_snapshot.sql` | ✅ | `b68c5261f6f598a5…` | 2026-11-29T12:21:10.662174+00:00 |
-| `2026_11_02_01_repair_document_snapshot_presence.sql` | ✅ | `909c72cb64ac897c…` | 2026-11-29T12:21:10.665209+00:00 |
-| `2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` | ✅ | `9629c17140285f69…` | 2026-11-29T12:21:10.667176+00:00 |
-| `2026_11_22_02_fk_covering_indexes.sql` | ✅ | `0452508dcdfe44bb…` | 2026-11-29T12:21:10.677542+00:00 |
-| `2026_11_22_03_widen_checks_to_product_values.sql` | ✅ | `1a924bd315d1029f…` | 2026-11-29T12:21:10.678462+00:00 |
-| `application_number_sequences_race_safe.sql` |  | `55b008b107168b60…` | 2026-11-29T12:21:10.680300+00:00 |
-| `perf_idx_applications_status_submitted_at.sql` |  | `6a81b44c0c3c3350…` | 2026-11-29T12:21:10.682756+00:00 |
+| `2026_06_08_00_canonical_programs_id_default.sql` | ✅ | `a66ba52e5d8f82ba…` | 2026-11-29T13:27:54.124064+00:00 |
+| `2026_06_08_01_multi_tenant_beanola_admissions.sql` | ✅ | `7f0e69390dffe8c1…` | 2026-11-29T13:27:54.136006+00:00 |
+| `2026_06_08_03_institution_document_profiles.sql` | ✅ | `8a4007e90d586323…` | 2026-11-29T13:27:54.151842+00:00 |
+| `2026_06_08_04_communication_templates_tenant.sql` | ✅ | `168fcfab5df7ad7f…` | 2026-11-29T13:27:54.154197+00:00 |
+| `2026_06_08_student_number.sql` | ✅ | `57165411afb50e35…` | 2026-11-29T13:27:54.155701+00:00 |
+| `2026_06_18_01_institution_domain_lifecycle.sql` | ✅ | `052aedf1047154d9…` | 2026-11-29T13:27:54.158346+00:00 |
+| `2026_06_25_01_multi_tenant_fk_index_backfill.sql` | ✅ | `7b8a185d8019e328…` | 2026-11-29T13:27:54.163120+00:00 |
+| `2026_06_25_02_jobs_ops_scaffold_tables.sql` | ✅ | `21f5db3627ca9c9e…` | 2026-11-29T13:27:54.170243+00:00 |
+| `2026_07_16_01_canonical_assignment_expand.sql` | ✅ | `c35c29796e02b9a9…` | 2026-11-29T13:27:54.171002+00:00 |
+| `2026_07_16_02_canonical_assignment_backfill.sql` | ✅ | `92d8d09e3d757547…` | 2026-11-29T13:27:54.174292+00:00 |
+| `2026_07_16_03_canonical_assignment_validate.sql` | ✅ | `c1100026111b7d6e…` | 2026-11-29T13:27:54.178107+00:00 |
+| `2026_07_17_01_integrity_constraints_expand.sql` | ✅ | `fa13a52246e30e8f…` | 2026-11-29T13:27:54.180250+00:00 |
+| `2026_07_17_02_communication_template_unique_switch.sql` | ✅ | `80bcffd8cdfdd148…` | 2026-11-29T13:27:54.183304+00:00 |
+| `2026_07_18_01_tenant_fk_validate.sql` | ✅ | `c60fc91154c7f1f2…` | 2026-11-29T13:27:54.184343+00:00 |
+| `2026_07_19_01_payments_documents_expand.sql` | ✅ | `861cdec7fb24ea45…` | 2026-11-29T13:27:54.189305+00:00 |
+| `2026_07_19_02_payments_documents_backfill.sql` | ✅ | `f07b48b821b33e76…` | 2026-11-29T13:27:54.192756+00:00 |
+| `2026_07_19_03_payments_documents_validate.sql` | ✅ | `757c02c44883b13a…` | 2026-11-29T13:27:54.195005+00:00 |
+| `2026_07_20_01_tenant_onboarding.sql` | ✅ | `570474d14cf390b8…` | 2026-11-29T13:27:54.197140+00:00 |
+| `2026_07_21_01_tenant_staff_invitations.sql` | ✅ | `e2c6a9fbd2af1f71…` | 2026-11-29T13:27:54.198810+00:00 |
+| `2026_07_22_01_tenant_change_requests.sql` | ✅ | `8f83fb165767901f…` | 2026-11-29T13:27:54.200624+00:00 |
+| `2026_07_23_01_application_assignment_snapshot.sql` | ✅ | `e5e514adfc4b19b0…` | 2026-11-29T13:27:54.201742+00:00 |
+| `2026_07_24_01_application_draft_name.sql` | ✅ | `305f8ee21b07535e…` | 2026-11-29T13:27:54.202482+00:00 |
+| `2026_07_25_01_canonical_subject_catalog.sql` | ✅ | `64c2550009c138a3…` | 2026-11-29T13:27:54.206614+00:00 |
+| `2026_07_26_01_document_evidence_lifecycle.sql` | ✅ | `4daf5f9ce42ccda7…` | 2026-11-29T13:27:54.209819+00:00 |
+| `2026_07_26_02_document_current_slot_alignment.sql` | ✅ | `c40ff6bac9a65baf…` | 2026-11-29T13:27:54.215162+00:00 |
+| `2026_07_30_01_payment_fee_quotes.sql` | ✅ | `3b8979de1449019d…` | 2026-11-29T13:27:54.217204+00:00 |
+| `2026_08_06_01_admin_saved_filters.sql` | ✅ | `5547808b8033ee25…` | 2026-11-29T13:27:54.222065+00:00 |
+| `2026_08_09_01_application_tracking_secret.sql` | ✅ | `3cc2e7416ecd2ee3…` | 2026-11-29T13:27:54.223592+00:00 |
+| `2026_08_12_01_tenant_new_table_fk_validate.sql` | ✅ | `e4650ba53dcfcb5c…` | 2026-11-29T13:27:54.225396+00:00 |
+| `2026_08_13_01_widen_application_snapshot_columns.sql` | ✅ | `a53d8a78e95d8cec…` | 2026-11-29T13:27:54.228852+00:00 |
+| `2026_08_14_01_neutral_platform_communication_templates.sql` | ✅ | `3f6823fea9ef87af…` | 2026-11-29T13:27:54.234954+00:00 |
+| `2026_08_15_01_widen_application_intake_snapshot.sql` | ✅ | `b68c5261f6f598a5…` | 2026-11-29T13:27:54.236187+00:00 |
+| `2026_11_02_01_repair_document_snapshot_presence.sql` | ✅ | `909c72cb64ac897c…` | 2026-11-29T13:27:54.239189+00:00 |
+| `2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` | ✅ | `921e1dc6d498ebee…` | 2026-11-29T13:27:54.241090+00:00 |
+| `2026_11_22_02_fk_covering_indexes.sql` | ✅ | `8575b825d2387e0e…` | 2026-11-29T13:27:54.257678+00:00 |
+| `2026_11_22_03_widen_checks_to_product_values.sql` | ✅ | `1a924bd315d1029f…` | 2026-11-29T13:27:54.259325+00:00 |
+| `application_number_sequences_race_safe.sql` |  | `55b008b107168b60…` | 2026-11-29T13:27:54.260626+00:00 |
+| `perf_idx_applications_status_submitted_at.sql` |  | `6a81b44c0c3c3350…` | 2026-11-29T13:27:54.263014+00:00 |

@@ -150,17 +150,30 @@ type and nullability differences of comparison B. Task 6.5 records what each exp
 
 ## 5. What task 6.5 changed because of these differences
 
-Additive, idempotent scripts, each with a rollback sibling:
+Idempotent scripts, each with a rollback sibling. Two are additive; the first is the one
+deliberate exception to the additive-only rule (decided 2026-11-21 under the owner's full
+approval):
 
 - `2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql`: the ten
-  `timestamp without time zone` columns become `timestamptz`, read as UTC. On the naive columns
-  every enrollment confirmation raised "can't subtract offset-naive and offset-aware datetimes".
-- `2026_11_22_02_fk_covering_indexes.sql`: btree indexes on the five foreign-key columns with
-  none (the FK_Index_Invariant of production-schema-reconciliation R5.1).
+  `timestamp without time zone` columns become `timestamptz`, read as UTC
+  (`USING <column> AT TIME ZONE 'UTC'`). On the naive columns every enrollment confirmation
+  raised "can't subtract offset-naive and offset-aware datetimes". **Exception to
+  additive-only:** a column type change, carried by a `-- migration:allow-non-additive:` waiver
+  on its first line. It changes no stored instant and each column can be converted back with the
+  same reading (the rollback file gives the statement). It only touches a column that is still
+  naive, runs in one transaction after `SET LOCAL lock_timeout = '10s'`, and rewrites each table
+  it alters under an ACCESS EXCLUSIVE lock, so it belongs at the new server's first boot, after
+  the restore and before traffic.
+- `2026_11_22_02_fk_covering_indexes.sql`: plain `CREATE INDEX IF NOT EXISTS` btree indexes on
+  the five foreign-key columns with none (the FK_Index_Invariant of
+  production-schema-reconciliation R5.1), in the runner's transaction; the rollback drops them
+  with `DROP INDEX IF EXISTS`.
 - `2026_11_22_03_widen_checks_to_product_values.sql`: `application_interviews_mode_check` also
   allows `'virtual'`, the mode the product and its frontend use, and
   `program_fees_fee_type_check` also allows `'late_application'`, the fee type the
-  late-submission gate reads.
+  late-submission gate reads. Both value sets are registered in `docs/canonical-truth-map.md`
+  ("Interview modes", "Program fee types"; `'late_application'` is reserved, with no write path
+  and no payment path) and drift-guarded by `tests/integration/test_check_value_sets_6_5.py`.
 
 Model and code changes, with no schema change: the models now name the real column types and
 nullability (`apps/common/model_fields.py`, `Application.assignment_quarantined`,
