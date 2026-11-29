@@ -501,6 +501,18 @@ ERROR_CODES.update({
         "message": "The assigned offering's capacity filled before submission",
         "category": "application",
     },
+    # Spec B task 6.5 (option B): a draft without its four canonical ids cannot
+    # leave draft on the real schema (chk_applications_canonical_assignment).
+    "ASSIGNMENT_REQUIRED": {
+        "http_status": status.HTTP_409_CONFLICT,
+        "message": "No school is assigned to this application yet",
+        "category": "application",
+    },
+    "ASSIGNMENT_UNAVAILABLE": {
+        "http_status": status.HTTP_409_CONFLICT,
+        "message": "The school assigned to this application could not be confirmed",
+        "category": "application",
+    },
 })
 
 # --- Interview ---

@@ -13,8 +13,11 @@ Every gate is evaluated in `submit_application()` (backend/apps/applications/ser
 | 5 | Identity document uploaded (skipped if `admin_force`) | `IDENTITY_DOCUMENT_REQUIRED` | NRC or Passport must be on file; documents with status `deleted` or `rejected` are excluded. |
 | 6 | Late application fee (if within grace period) | `LATE_FEE_REQUIRED` | Late submissions require an additional fee when configured. |
 | 7 | Application not already submitted | `ALREADY_SUBMITTED` | Idempotency guard — prevents double-submission. |
+| 7a | School assignment complete (inside lock; applies with `admin_force` too) | `ASSIGNMENT_REQUIRED` / `ASSIGNMENT_UNAVAILABLE` (409) | The database lets a row leave `draft` only with its four canonical ids (institution, canonical programme, offering, intake) or when quarantined (`chk_applications_canonical_assignment`). No offering assigned → `ASSIGNMENT_REQUIRED`, which the student fixes by choosing the programme and intake again; an offering assigned but another id missing → `ASSIGNMENT_UNAVAILABLE`, platform data reported to GlitchTip. The row is left unchanged; before this gate the database refused it and the student got a 500 (Spec B task 6.5, option B). |
 | 8 | Intake capacity re-check (inside lock) | `INTAKE_CAPACITY_REACHED` | TOCTOU race protection — re-validates capacity under `select_for_update`. |
 | 9 | Duplicate application check | `DUPLICATE_SUBMITTED_APPLICATION` | Prevents same-identity applicant from having two active applications for the same program (policy-aware). |
+
+A refused submission is not cached by the `@idempotent` decorator (only 2xx responses are), so the same `Idempotency-Key` retried after the student fixes the draft runs the gates again.
 
 ## Multi-Intake Policy Effect on Duplicate Check
 

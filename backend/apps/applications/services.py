@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.applications.models import Application, ApplicationStatusHistory
+from apps.common.metrics import emit_metric
 from apps.documents.models import ApplicationDocument, Payment
 from apps.documents.payment_constants import (
     RECEIPT_ELIGIBLE_STATUSES,
@@ -703,6 +704,8 @@ def _raise_first_submission_blocker(blockers) -> None:
         "PROGRAM_CAPACITY_REACHED",
         "INTAKE_CAPACITY_REACHED",
         "DUPLICATE_SUBMITTED_APPLICATION",
+        "ASSIGNMENT_REQUIRED",
+        "ASSIGNMENT_UNAVAILABLE",
     ):
         status_code = 409
     raise ApplicationSubmissionError(
@@ -712,6 +715,45 @@ def _raise_first_submission_blocker(blockers) -> None:
         retryable=blocker.retryable,
         next_action=blocker.details.get("next_action"),
     )
+
+
+def _report_assignment_refusal(application, blocker) -> None:
+    """Record a submission refused for its school assignment (Spec B task 6.5).
+
+    Decided 2026-11-29 under the owner's full approval. ``ASSIGNMENT_REQUIRED``
+    is a state the student can fix, so it gets a structured log line and a
+    counter, and no GlitchTip event. ``ASSIGNMENT_UNAVAILABLE`` points at
+    platform data, so it also sends a GlitchTip event. Only a refused submit
+    reports; readiness reads never do. Nothing here carries personal data: the
+    application UUID and the names of the missing id columns only, and the
+    GlitchTip event not even the UUID. Reporting never blocks the refusal.
+    """
+    if blocker.code not in ("ASSIGNMENT_REQUIRED", "ASSIGNMENT_UNAVAILABLE"):
+        return
+    missing = ",".join(str(name) for name in blocker.details.get("missing", []))
+    application_id = str(getattr(application, "id", ""))
+    logger.info(
+        "submission refused: %s app=%s missing=%s", blocker.code, application_id, missing
+    )
+    emit_metric(
+        "submission_assignment_refused",
+        code=blocker.code,
+        application_id=application_id,
+        missing=missing,
+    )
+    if blocker.code != "ASSIGNMENT_UNAVAILABLE":
+        return
+    try:
+        import sentry_sdk
+
+        sentry_sdk.capture_message(
+            "submission refused: ASSIGNMENT_UNAVAILABLE (an offering is assigned but "
+            "another canonical id is missing)",
+            level="warning",
+            tags={"submission_refusal": blocker.code, "missing_ids": missing},
+        )
+    except Exception:  # noqa: BLE001 - reporting must never change the answer
+        logger.warning("could not report ASSIGNMENT_UNAVAILABLE to GlitchTip", exc_info=True)
 
 
 def submit_application(
@@ -901,7 +943,12 @@ def submit_application(
         #
         # Strictly additive: a legacy row without canonical IDs skips the
         # canonical-only gates, and ``admin_force`` bypasses the student-evidence
-        # gates exactly as it did before this pass existed.
+        # gates exactly as it did before this pass existed. The exception is the
+        # school assignment (Spec B task 6.5, option B): a draft without the four
+        # canonical ids is refused with ASSIGNMENT_REQUIRED or
+        # ASSIGNMENT_UNAVAILABLE (409), admin_force included, because the real
+        # schema's chk_applications_canonical_assignment refuses the submitted
+        # row and the student would otherwise get a 500.
         from apps.applications import readiness_service
         from apps.applications.assignment_resolution import (
             AssignmentConfigurationError as _InLockConfigurationError,
@@ -928,6 +975,8 @@ def submit_application(
                 exc.code, exc.message, status_code=exc.status_code, retryable=exc.retryable
             ) from exc
 
+        if in_lock_blockers:
+            _report_assignment_refusal(locked_app, in_lock_blockers[0])
         _raise_first_submission_blocker(in_lock_blockers)
 
         # Re-check intake capacity inside the lock to close TOCTOU race

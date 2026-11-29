@@ -4,6 +4,8 @@ import logging
 from datetime import timedelta
 
 from celery import shared_task
+from django.db import DatabaseError
+from django.db.models import Q
 from django.utils import timezone
 
 from ._locks import acquire_task_lock, release_task_lock
@@ -13,6 +15,81 @@ logger = logging.getLogger(__name__)
 # Bound the per-run work so a single sweep stays cheap and predictable
 # (system-performance-hardening R6.4: process at most 50 records per run).
 MAX_DRAFTS_PER_RUN = 50
+
+EXPIRY_AGE_DAYS = 30
+
+
+def _cannot_expire(expiry_cutoff) -> Q:
+    """Drafts old enough to expire that the database would refuse to expire.
+
+    Spec B task 6.5 (option B, decided 2026-11-21 under the owner's full
+    approval). ``chk_applications_canonical_assignment`` lets a row leave
+    ``draft`` only with all four canonical ids, or when it is quarantined, so an
+    unassigned 30-day draft cannot become ``expired``. Before this, one such
+    draft in the batch made the whole bulk transition fail, and every draft in
+    the run stayed unexpired. They are left as drafts (quarantine stays reserved
+    for the backfill and operator actions), counted in the log, and kept out of
+    the run's slice so they can never fill it. Being past the reminder window,
+    they get no reminder either.
+    """
+    missing_an_id = (
+        Q(institution_ref__isnull=True)
+        | Q(canonical_program__isnull=True)
+        | Q(program_offering__isnull=True)
+        | Q(intake_ref__isnull=True)
+    )
+    return Q(updated_at__lt=expiry_cutoff, assignment_quarantined=False) & missing_an_id
+
+
+def _count_unexpirable_drafts(application_model, expiry_cutoff):
+    """How many drafts this run skips because they cannot expire (log only)."""
+    try:
+        return application_model.objects.filter(
+            _cannot_expire(expiry_cutoff), status="draft"
+        ).count()
+    except Exception:  # noqa: BLE001 - a count for the log must never stop the sweep
+        logger.warning("draft_expiry_reminder_task: could not count unassigned drafts", exc_info=True)
+        return None
+
+
+def _expire_drafts(drafts, *, transition_applications_bulk, application_model, changed_by):
+    """Expire ``drafts``, one row at a time if the batch is refused.
+
+    The batch is one bulk update in one transaction, so a single row the
+    database refuses would roll back every row in it. When that happens the
+    drafts are re-read and expired one by one, each in its own transaction, so
+    a refused row costs only itself. Returns ``(transitioned, failed_count)``.
+    """
+    kwargs = {
+        "new_status": "expired",
+        "changed_by": changed_by,
+        "notes": "Draft expired after 30 days of inactivity.",
+        "ip_address": "",
+        "user_agent": "celery/draft_expiry_reminder_task",
+    }
+    try:
+        return transition_applications_bulk(drafts, **kwargs), 0
+    except DatabaseError:
+        logger.warning(
+            "draft_expiry_reminder_task: the batch expiry of %d draft(s) was refused; "
+            "expiring them one at a time",
+            len(drafts),
+            exc_info=True,
+        )
+    transitioned = []
+    failed = 0
+    # The bulk helper changed the in-memory rows before the refused write, so
+    # read them again rather than reusing them.
+    for application in application_model.objects.filter(
+        id__in=[draft.id for draft in drafts], status="draft"
+    ):
+        try:
+            transitioned.extend(transition_applications_bulk([application], **kwargs))
+        except DatabaseError:
+            failed += 1
+    if failed:
+        logger.warning("draft_expiry_reminder_task: %d draft(s) could not be expired", failed)
+    return transitioned, failed
 
 
 @shared_task(bind=True, max_retries=0, soft_time_limit=300, time_limit=360)
@@ -47,20 +124,32 @@ def draft_expiry_reminder_task(self):
 
         now = timezone.now()
         seven_days_ago = now - timedelta(days=7)
+        expiry_cutoff = now - timedelta(days=EXPIRY_AGE_DAYS)
 
+        # Drafts that cannot expire (unassigned, 30+ days) are kept out of the
+        # slice, so they can never fill it and starve the drafts that can.
         stale_drafts = list(
             Application.objects.filter(
+                ~_cannot_expire(expiry_cutoff),
                 status="draft",
                 updated_at__lt=seven_days_ago,
             )[:MAX_DRAFTS_PER_RUN]
         )
+        skipped_unassigned = _count_unexpirable_drafts(Application, expiry_cutoff)
+        if skipped_unassigned:
+            logger.info(
+                "draft_expiry_reminder_task: skipped %d unassigned draft(s) older than %d days "
+                "(the database refuses to expire a draft without its canonical ids)",
+                skipped_unassigned,
+                EXPIRY_AGE_DAYS,
+            )
 
         # Split the candidates into the 30-day expiry cohort and the reminder
         # cohort (mutually exclusive).
         expiring_drafts = []
         reminder_drafts = []
         for app in stale_drafts:
-            if (now - app.updated_at).days >= 30:
+            if (now - app.updated_at).days >= EXPIRY_AGE_DAYS:
                 expiring_drafts.append(app)
             else:
                 reminder_drafts.append(app)
@@ -70,14 +159,13 @@ def draft_expiry_reminder_task(self):
 
         # --- 30-day expiry cohort: one bulk transition + bulk notify/email ---
         expired_count = 0
+        expiry_failed = 0
         if expiring_drafts:
-            transitioned = transition_applications_bulk(
+            transitioned, expiry_failed = _expire_drafts(
                 expiring_drafts,
-                new_status="expired",
+                transition_applications_bulk=transition_applications_bulk,
+                application_model=Application,
                 changed_by=SYSTEM_ACTOR_ID,
-                notes="Draft expired after 30 days of inactivity.",
-                ip_address="",
-                user_agent="celery/draft_expiry_reminder_task",
             )
             expired_count = len(transitioned)
             for app, _old in transitioned:
@@ -192,6 +280,11 @@ def draft_expiry_reminder_task(self):
                 reminders_sent,
                 expired_count,
             )
-        return {"reminders_sent": reminders_sent, "expired": expired_count}
+        return {
+            "reminders_sent": reminders_sent,
+            "expired": expired_count,
+            "expiry_failed": expiry_failed,
+            "skipped_unassigned": skipped_unassigned or 0,
+        }
     finally:
         release_task_lock("draft_expiry_reminder_task")

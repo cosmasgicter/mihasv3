@@ -143,18 +143,28 @@ class TestSubmissionFailsClosed:
         assert old_status == "draft"
         assert submitted.status == "submitted"
 
-    def test_legacy_application_without_canonical_ids_is_not_blocked(self):
-        """A legacy row without canonical IDs keeps the additive skip (no 503)."""
+    def test_legacy_application_without_canonical_ids_is_refused_without_a_503(self):
+        """A legacy row without canonical IDs keeps the additive skip (no 503).
+
+        Spec B task 6.5 (option B): on the real schema a row without its four
+        canonical ids cannot leave ``draft`` (``chk_applications_canonical_assignment``),
+        so submission refuses it with the stable 409 ``ASSIGNMENT_REQUIRED``
+        instead of answering the database's refusal as a 500. The requirement
+        resolver is still never reached, so it is still not a 503.
+        """
         world = build_tenant_world(application_status="draft", with_canonical_ids=False)
         Application.objects.filter(id=world.application.id).update(payment_status="verified")
         world.application.refresh_from_db()
         build_document(application=world.application, document_type="nrc")
 
         with patch(_REQUIRED_DOCS, side_effect=RuntimeError("must not be reached")):
-            submitted, old_status = submit_application(
-                application=world.application,
-                changed_by=str(world.student.id),
-            )
+            with pytest.raises(ApplicationSubmissionError) as excinfo:
+                submit_application(
+                    application=world.application,
+                    changed_by=str(world.student.id),
+                )
 
-        assert old_status == "draft"
-        assert submitted.status == "submitted"
+        assert excinfo.value.code == "ASSIGNMENT_REQUIRED"
+        assert excinfo.value.status_code == 409
+        world.application.refresh_from_db()
+        assert world.application.status == "draft"

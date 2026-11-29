@@ -157,6 +157,10 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   OFFERING_NO_LONGER_AVAILABLE: 'The assigned school offering is no longer available. Try another intake or contact admissions.',
   OFFERING_CAPACITY_FULL: 'The assigned offering filled before submission. You can join the waitlist or choose another intake.',
 
+  // Submission assignment gate (Spec B task 6.5)
+  ASSIGNMENT_REQUIRED: 'No school is assigned to this application yet. Go back to the programme step and choose your programme and intake again to confirm your school.',
+  ASSIGNMENT_UNAVAILABLE: 'We could not confirm the school assigned to this application. Your answers are saved. Contact admissions so they can fix it.',
+
   // Interview
   INTERVIEWER_CONFLICT: 'Interviewer schedule conflict.',
   INVALID_MODE: 'Invalid interview mode.',

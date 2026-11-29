@@ -57,7 +57,12 @@ map them onto their canonical envelope without this module knowing about either.
 Strictly additive: an application without a full canonical identity (a legacy
 pre-5.2 row, or a ``MagicMock`` in a unit test — both filtered by
 :func:`_coerce_uuid`) skips the canonical-only gates entirely and keeps the
-existing behaviour, exactly like the task 5.2/5.3 seams it reuses.
+existing behaviour, exactly like the task 5.2/5.3 seams it reuses. The one gate
+it does not skip is the school assignment itself (:func:`evaluate_assignment`,
+Spec B task 6.5): the real schema refuses a non-draft row without the four
+canonical ids, so such a draft is reported as not submittable with
+``ASSIGNMENT_REQUIRED`` / ``ASSIGNMENT_UNAVAILABLE`` instead of being let
+through to a database error.
 """
 
 from __future__ import annotations
@@ -138,6 +143,12 @@ CONFIRM_SUBMISSION_REQUIRED = "CONFIRM_SUBMISSION_REQUIRED"
 ALREADY_SUBMITTED = "ALREADY_SUBMITTED"
 APPLICATION_NOT_EDITABLE = "APPLICATION_NOT_EDITABLE"
 CONFIGURATION_UNAVAILABLE = "CONFIGURATION_UNAVAILABLE"
+#: The draft has no complete school assignment; the student confirms one by
+#: choosing the programme and intake again (Spec B 6.5, option B).
+ASSIGNMENT_REQUIRED = "ASSIGNMENT_REQUIRED"
+#: The draft names a school offering but another canonical id is missing, which
+#: points at platform data the student cannot correct (Spec B 6.5, option B).
+ASSIGNMENT_UNAVAILABLE = "ASSIGNMENT_UNAVAILABLE"
 
 #: Categories used to group blockers for the client (design §8.3).
 CATEGORY_STATE = "state"
@@ -151,6 +162,7 @@ CATEGORY_DUPLICATE = "duplicate"
 CATEGORY_INTAKE = "intake"
 CATEGORY_DECLARATION = "declaration"
 CATEGORY_CONFIGURATION = "configuration"
+CATEGORY_ASSIGNMENT = "assignment"
 
 
 # ---------------------------------------------------------------------------
@@ -282,6 +294,54 @@ def is_canonical(application) -> bool:
     """
     ids = canonical_ids(application)
     return bool(ids["program_offering_id"] and ids["canonical_program_id"])
+
+
+def evaluate_assignment(application) -> dict[str, Any]:
+    """Whether the row may leave ``draft`` as far as its school assignment goes.
+
+    Mirrors ``chk_applications_canonical_assignment`` exactly (Spec B task 6.5,
+    option B, decided 2026-11-21 under the owner's full approval): a row that is
+    not a draft must carry all four canonical ids unless it is explicitly
+    quarantined. Before task 6.2 the tests ran on a model-built schema without
+    that constraint, so a draft without the ids "submitted"; on the real schema
+    the same submission is refused by the database and answered 500. This
+    evaluator refuses it first, with a stable code:
+
+    * ``ASSIGNMENT_REQUIRED`` when no school offering is assigned: the student
+      confirms one by choosing the programme and intake again;
+    * ``ASSIGNMENT_UNAVAILABLE`` when an offering is assigned but another id is
+      missing, which points at platform data the student cannot correct.
+
+    It applies on every pass, ``admin_force`` included, because the database
+    refuses the row either way. Quarantine is never set here: it stays reserved
+    for the canonical-assignment backfill and operator actions.
+    """
+    ids = canonical_ids(application)
+    missing = [name for name, value in ids.items() if not value]
+    quarantined = bool(getattr(application, "assignment_quarantined", False))
+    if not missing or quarantined:
+        return {"satisfied": True, "code": None, "message": None, "missing": missing, "quarantined": quarantined}
+    if ids["program_offering_id"]:
+        return {
+            "satisfied": False,
+            "code": ASSIGNMENT_UNAVAILABLE,
+            "message": (
+                "We could not confirm the school assigned to this application. "
+                "Your answers are saved. Contact admissions so they can fix the assignment."
+            ),
+            "missing": missing,
+            "quarantined": False,
+        }
+    return {
+        "satisfied": False,
+        "code": ASSIGNMENT_REQUIRED,
+        "message": (
+            "No school is assigned to this application yet. Choose your programme and "
+            "intake again to confirm the assigned school before submitting."
+        ),
+        "missing": missing,
+        "quarantined": False,
+    }
 
 
 def resolve_minimum_grades() -> int:
@@ -1059,6 +1119,8 @@ _NEXT_ACTION_BY_CODE: dict[str, dict[str, str]] = {
     DUPLICATE_SUBMITTED_APPLICATION: {"action": "open-existing-application", "label": "Open your existing application", "step": "program"},
     CONFIRM_SUBMISSION_REQUIRED: {"action": "confirm-and-submit", "label": "Confirm and submit your application", "step": "submit"},
     CONFIGURATION_UNAVAILABLE: {"action": "retry", "label": "Try again in a moment", "step": "submit"},
+    ASSIGNMENT_REQUIRED: {"action": "change-selection", "label": "Confirm your programme, intake and assigned school", "step": "program"},
+    ASSIGNMENT_UNAVAILABLE: {"action": "contact-admissions", "label": "Contact admissions about your assigned school", "step": "program"},
     ALREADY_SUBMITTED: {"action": "view-status", "label": "Track your submitted application", "step": "submit"},
     APPLICATION_NOT_EDITABLE: {"action": "view-status", "label": "Track your application", "step": "submit"},
 }
@@ -1067,6 +1129,7 @@ _NEXT_ACTION_BY_CODE: dict[str, dict[str, str]] = {
 def _blockers_from_sections(
     *,
     status: str,
+    assignment: dict[str, Any],
     profile: dict[str, Any],
     grades: dict[str, Any] | None,
     eligibility: dict[str, Any] | None,
@@ -1081,10 +1144,12 @@ def _blockers_from_sections(
     """Assemble the ordered blocker list.
 
     The order is the submission gate order: state, then the intake window, then
-    the student's own work (profile → grades → eligibility → evidence →
-    payment), then the contended/global checks (duplicate, capacity), then the
-    declaration. It preserves the relative precedence of the pre-existing
-    submission codes so no client contract shifts.
+    the school assignment, then the student's own work (profile → grades →
+    eligibility → evidence → payment), then the contended/global checks
+    (duplicate, capacity), then the declaration. It preserves the relative
+    precedence of the pre-existing submission codes so no client contract
+    shifts; the assignment blocker (Spec B 6.5) comes before the student's own
+    work because the assigned school decides what that work is.
     """
     blockers: list[ReadinessBlocker] = []
 
@@ -1112,6 +1177,16 @@ def _blockers_from_sections(
                 intake["code"] or "INTAKE_NOT_AVAILABLE",
                 CATEGORY_INTAKE,
                 intake["message"] or "This intake is not open for applications.",
+            )
+        )
+
+    if not assignment["satisfied"]:
+        blockers.append(
+            ReadinessBlocker(
+                assignment["code"],
+                CATEGORY_ASSIGNMENT,
+                assignment["message"],
+                details={"missing": list(assignment["missing"])},
             )
         )
 
@@ -1311,6 +1386,7 @@ def evaluate_readiness(application, *, declarations_accepted: bool = False) -> A
     canonical = is_canonical(application)
 
     configuration = evaluate_configuration(application, live_requirements_probe=True)
+    assignment = evaluate_assignment(application)
     profile = evaluate_profile(application)
     identity = evaluate_identity_document(application)
     documents = evaluate_documents(application, allow_live_resolution=True)
@@ -1324,6 +1400,7 @@ def evaluate_readiness(application, *, declarations_accepted: bool = False) -> A
 
     blockers = _blockers_from_sections(
         status=status,
+        assignment=assignment,
         profile=profile,
         grades=grades,
         eligibility=eligibility,
@@ -1472,7 +1549,8 @@ def submission_blockers(
       the operator is force-submitting an offline/paper application, so the
       student-evidence gates (payment, identity, required documents, canonical
       grades, program eligibility) are bypassed exactly as they were before this
-      pass existed. State, and the declaration, still apply.
+      pass existed. State, the school assignment (the database refuses an
+      unassigned non-draft row either way) and the declaration still apply.
     * ``evaluate_contended`` lets the caller keep ownership of the contended
       global checks — intake window, duplicates, capacity. ``submit_application``
       sets it ``False`` because it already re-checks the intake window and the
@@ -1541,6 +1619,7 @@ def submission_blockers(
 
     return _blockers_from_sections(
         status=status,
+        assignment=evaluate_assignment(locked_application),
         profile=profile,
         grades=grades,
         eligibility=eligibility,

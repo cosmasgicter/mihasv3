@@ -140,3 +140,17 @@ class TestErrorCodesCanonical:
             assert entry["category"] in valid, (
                 f"{code} has invalid category {entry['category']!r}"
             )
+
+    def test_submission_assignment_codes_are_registered(self):
+        """Spec B task 6.5: the readiness constants the submit gate raises.
+
+        They are referenced by name in ``readiness_service``, so the literal scan
+        above cannot see them; this pins them, with the status the submission
+        service answers them with (``services._raise_first_submission_blocker``).
+        """
+        from apps.applications import readiness_service
+
+        for code in (readiness_service.ASSIGNMENT_REQUIRED, readiness_service.ASSIGNMENT_UNAVAILABLE):
+            assert code in ERROR_CODES, code
+            assert ERROR_CODES[code]["http_status"] == 409, code
+            assert ERROR_CODES[code]["category"] == "application", code

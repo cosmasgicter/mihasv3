@@ -1044,6 +1044,8 @@ Each maps to exactly one labelled next action via `_NEXT_ACTION_BY_CODE`.
 | `ALREADY_SUBMITTED` | state | 400 | Terminal-for-submit state; the submit endpoint replays success instead. |
 | `APPLICATION_NOT_EDITABLE` | state | 400 | A non-draft, non-submitted status can no longer be submitted. |
 | `CONFIGURATION_UNAVAILABLE` | configuration | 503 (retryable) | Canonical configuration could not be evaluated — fails closed (R11.6, DATA-04). Also the registered V2 envelope code. |
+| `ASSIGNMENT_REQUIRED` | assignment | 409 | The draft has no school offering assigned (Spec B task 6.5, option B, decided 2026-11-21 under the owner's full approval). Mirrors `chk_applications_canonical_assignment`: a row leaves `draft` only with all four canonical ids or when quarantined. Applies with `admin_force` too. Next action `change-selection` at the `program` step; the wizard repairs the draft by sending the reroute on Continue (decided 2026-11-29). A refused submit logs a line and emits the `submission_assignment_refused` metric (application UUID only); no GlitchTip event. |
+| `ASSIGNMENT_UNAVAILABLE` | assignment | 409 | An offering is assigned but another canonical id is missing: platform data the student cannot fix. Next action `contact-admissions`; the wizard's message points at tenant support through `resolveTenantSupportContact({ purpose: 'assignment' })`. A refused submit also sends a GlitchTip event with no personal data and no identifier; readiness reads report nothing. |
 
 ### Document upload rejection codes (Admissions V2 task 7.2)
 

@@ -590,7 +590,11 @@ class TestPreservation:
         assert data["grades"]["applicable"] is False
         assert data["eligibility"]["applicable"] is False
         assert data["capacity"]["canonical"] is False
-        assert data["can_submit"] is True
+        # Spec B task 6.5 (option B): the real schema refuses to submit a row
+        # without its canonical ids, so readiness says so instead of offering a
+        # submit the database would refuse. The canonical-only gates stay skipped.
+        assert data["can_submit"] is False
+        assert _blocker_codes(data) == ["ASSIGNMENT_REQUIRED"]
         assert "MINIMUM_GRADES_REQUIRED" not in _blocker_codes(data)
 
     def test_in_scope_staff_can_read_readiness_for_review(self):
@@ -605,16 +609,20 @@ class TestPreservation:
         assert data["payment"]["state"] == "paid"
         assert data["documents"]["satisfied"] is True
 
-    def test_legacy_row_without_canonical_ids_still_submits(self):
+    def test_legacy_row_without_canonical_ids_is_refused_with_assignment_required(self):
+        """Spec B task 6.5 (option B): a stable 409, the row unchanged, never a 500."""
         world = _submittable_world(grades=0, with_canonical_ids=False)
 
-        submitted, old_status = submit_application(
-            application=world.application,
-            changed_by=str(world.student.id),
-        )
+        with pytest.raises(ApplicationSubmissionError) as excinfo:
+            submit_application(
+                application=world.application,
+                changed_by=str(world.student.id),
+            )
 
-        assert old_status == "draft"
-        assert submitted.status == "submitted"
+        assert excinfo.value.code == "ASSIGNMENT_REQUIRED"
+        assert excinfo.value.status_code == 409
+        world.application.refresh_from_db()
+        assert world.application.status == "draft"
 
     def test_admin_force_submit_still_bypasses_the_student_evidence_gates(self):
         world = build_tenant_world(application_status="draft")

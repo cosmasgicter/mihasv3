@@ -152,26 +152,41 @@ class TestOfferingArchivedAtSubmit:
 
 
 class TestLegacyApplicationUnaffected:
-    def test_legacy_null_canonical_ids_submits_without_revalidation(self):
+    """A legacy row is never forced through assignment revalidation.
+
+    Spec B task 6.5 (option B): on the real schema such a row cannot leave
+    ``draft`` at all (``chk_applications_canonical_assignment``), so it is
+    refused with the stable 409 ``ASSIGNMENT_REQUIRED`` before revalidation
+    could run, and is left unchanged.
+    """
+
+    def test_legacy_null_canonical_ids_is_refused_before_revalidation(self):
         """A pre-migration application with null canonical IDs is never forced
-        through assignment — it submits exactly as before."""
+        through assignment — it is refused with ASSIGNMENT_REQUIRED."""
         world = _make_submittable_world(with_canonical_ids=False)
         # Sanity: the row genuinely lacks canonical IDs.
         assert world.application.canonical_program_id is None
         assert world.application.program_offering_id is None
         assert world.application.intake_ref_id is None
 
-        submitted_app, old_status = _submit(world)
+        with pytest.raises(ApplicationSubmissionError) as excinfo:
+            _submit(world)
 
-        assert old_status == "draft"
-        assert submitted_app.status == "submitted"
+        assert excinfo.value.code == "ASSIGNMENT_REQUIRED"
+        assert excinfo.value.status_code == 409
+        world.application.refresh_from_db()
+        assert world.application.status == "draft"
 
-    def test_legacy_archived_offering_still_submits(self):
+    def test_legacy_archived_offering_is_refused_with_assignment_required(self):
         """Even if a same-named offering is archived, a legacy null-canonical
-        application is unaffected because revalidation keys on canonical IDs."""
+        application is refused for its missing assignment, never with an
+        offering revalidation code, because revalidation keys on canonical IDs."""
         world = _make_submittable_world(with_canonical_ids=False, offering_status="archived")
         assert world.application.program_offering_id is None
 
-        submitted_app, _old = _submit(world)
+        with pytest.raises(ApplicationSubmissionError) as excinfo:
+            _submit(world)
 
-        assert submitted_app.status == "submitted"
+        assert excinfo.value.code == "ASSIGNMENT_REQUIRED"
+        world.application.refresh_from_db()
+        assert world.application.status == "draft"

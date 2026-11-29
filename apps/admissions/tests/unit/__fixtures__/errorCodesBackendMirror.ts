@@ -111,6 +111,9 @@ export const BACKEND_ERROR_CODES: Record<string, { http_status: number; message:
   NO_ELIGIBLE_OFFERING: { http_status: 409, message: 'No eligible school offering is available for this program and intake', category: 'application' },
   OFFERING_NO_LONGER_AVAILABLE: { http_status: 409, message: 'The previously assigned school offering is no longer available', category: 'application' },
   OFFERING_CAPACITY_FULL: { http_status: 409, message: "The assigned offering's capacity filled before submission", category: 'application' },
+  // Submission assignment gate (Spec B task 6.5)
+  ASSIGNMENT_REQUIRED: { http_status: 409, message: 'No school is assigned to this application yet', category: 'application' },
+  ASSIGNMENT_UNAVAILABLE: { http_status: 409, message: 'The school assigned to this application could not be confirmed', category: 'application' },
   // Interview
   INTERVIEWER_CONFLICT: { http_status: 409, message: 'Interviewer schedule conflict', category: 'application' },
   INVALID_MODE: { http_status: 400, message: 'Invalid interview mode', category: 'application' },
