@@ -9,7 +9,7 @@ schema change, migration, data fix, or "run it against the DB" task.
 | Environment | Where the DB lives | How you reach it | Role |
 |-------------|--------------------|------------------|------|
 | **Neon (serverless Postgres)** | Neon cloud, `us-east-1` | Neon MCP tools (preferred) or the `DATABASE_URL` in `backend/.env` | The **working / authoring** database. Branch it, edit it, test schema + data here first. |
-| **Production (self-hosted)** | Docker Postgres container `mihas-postgres-1` (`postgres:17-alpine`) on the AWS EC2 box | SSH to the EC2 host, then `docker compose` exec into the `postgres` container | The **real production** database. Only receives changes after they are proven on Neon. |
+| **Production (self-hosted)** | Docker Postgres container `mihas-postgres-1` (`postgres:17-alpine`) on the AWS EC2 box (offline since about 2026-10-09; a new server replaces it) | SSH to the EC2 host, then `docker compose` exec into the `postgres` container | The **real production** database. Only receives changes after they are proven on Neon. |
 
 The intended workflow is always **Neon first, production second**:
 
@@ -49,6 +49,10 @@ production container's database as the first step.
 
 ## Production (self-hosted EC2 stack)
 
+- **Status (2026-11-29):** this EC2 stack has been offline since about 2026-10-09
+  and is not coming back (decision D14). A new server replaces it, set up with
+  `docs/runbooks/new-server-deploy.md`. The host, SSH and container details below
+  describe the old box.
 - **Host:** `ec2-13-244-37-190.af-south-1.compute.amazonaws.com`
   (AWS EC2 t3.small, Ubuntu, `af-south-1`).
 - **SSH:** `ssh -i /home/cosmas/Downloads/mihasapplication2026.pem ubuntu@ec2-13-244-37-190.af-south-1.compute.amazonaws.com`
@@ -65,10 +69,12 @@ production container's database as the first step.
 - Production is **not Neon, not Koyeb, not Vercel** — the platform migrated to
   this self-hosted stack. The backend image runs `apply_sql_migrations` on boot.
 - Both jobs of `.github/workflows/deploy.yml` (`build-and-push` and `deploy`) run
-  in the GitHub `production` environment. With required reviewers configured on
-  that environment, each job waits for approval, so a green `main` no longer
-  rolls production on its own (student-journey-repair DEC-10, task 2.7). The
-  environment's protection rules are set in repository Settings, not in code.
+  in the GitHub `production` environment (student-journey-repair task 2.7). That
+  environment has no protection rules: the owner removed its approval rule
+  (decision of 2026-11-20). Instead the Deploy workflow is disabled
+  (`disabled_manually`) until the new server exists. Re-enabling it is a step of
+  `docs/runbooks/new-server-deploy.md`, and from then on every green CI run on
+  `main` deploys again.
 
 ### Logging in to the production EC2 box
 
@@ -142,12 +148,12 @@ values (DB passwords, the admin password, the `.pem`).
 
 ```bash
 cd ~/mihas
-# psql shell into the production DB
+# psql shell into the production DB (the variables expand inside the container)
 docker compose -f docker-compose.prod.yml exec postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 # row sanity check
-docker compose -f docker-compose.prod.yml exec postgres \
-  psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"'
 ```
 
 ## Copying Neon → Production
@@ -185,6 +191,7 @@ flags, and cleanup stay consistent.
 
 ## Related Docs
 
+- `docs/runbooks/new-server-deploy.md` — the new server from nothing to serving: prerequisites, every env var, GitHub secrets, DNS, data, first deploy, re-enabling Deploy, post-deploy checks.
 - `deploy/RUNBOOK.md` — full managed→self-hosted migration + DB restore.
 - `deploy/docker-compose.prod.yml` — the production stack definition.
 - `deploy/backup-db.sh` — production DB backup (pg_dump from the container).
