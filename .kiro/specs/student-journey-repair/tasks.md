@@ -630,6 +630,18 @@ Order is fixed: exploration tests, preservation tests and the pause on automatic
     - _Expected_Behavior: truthful "not available yet" state; no render without a profile_
     - _Preservation: slip and receipt rendering unchanged (2.40); letters still hard-fail without a profile (3.13)_
     - _Requirements: 2.39, 2.40, 3.13_
+    - Existing-test change, 2026-11-30 (finish run, W6, commit `287cf3909`): `apps/admissions/tests/harness-e2e/required/student-document-density.spec.ts`, journey 3 ("every command the sheet hides is reachable and operable by keyboard"). No product code changed.
+      - **Old:** the journey listed the opened sheet's commands as soon as the workspace showed the document panel, then walked them by index.
+      - **New:** it first waits for the summary to say the letter "isn't available yet", as journey 1 already does, and asserts the sheet holds exactly the count its trigger label claims. Its `> 0` assertion stays.
+      - **Reason:** this task's surface learns from a read (`useOfficialDocument.checkSetup`) that the school has not set up the letter. Until that read answers, the letter still offers its Prepare and the sheet still holds its email: five commands, then four. So a list taken before the answer and walked by index after it met a sheet that had changed under it.
+        - Finish run W2, round 2 (mobile-required): the fifth command was gone, and `nth(4)` timed out.
+        - Finish run W6 (chromium-required): the first command, "Email acceptance letter to me", left while it held focus.
+        - Both times the other project passed.
+      - **Probes** (throwaway copies of the spec, on a fresh harness stack in the pinned browser image):
+        - the unchanged journey, with the letter's read held until the commands were listed: 5 commands, then 4 once the read answered, and a failure at the fifth;
+        - the changed journey, with the read answering 1.5 s late: passed in both projects;
+        - the changed journey with no delay: 20 of 20.
+      - **Recorded for the report as an owner decision:** while the read is in flight, the letter's Prepare and email are on screen and can only fail, and they stay if the read itself fails.
 
   - [x] 5.5 Extend the gate with the staff decision and the letter
     - Add step 13 of design R9-b to `student-journey-gate.spec.ts`: `decider@` signs in, reviews and approves with the payment deferred; the student opens the acceptance letter (200 PDF from storage)
