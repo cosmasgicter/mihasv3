@@ -471,7 +471,8 @@ beat). Run them in this order and do not skip one.
     cd ~/mihas
     grep -q '^COMPOSE_PROFILES=' .env || echo 'COMPOSE_PROFILES=beat' >> .env
     docker compose -f docker-compose.prod.yml --env-file .env up -d --wait beat
-    docker compose -f docker-compose.prod.yml logs beat | grep -E 'beat: Starting|Sending due task'
+    sleep 15   # beat logs its start a few seconds after the container runs
+    docker compose -f docker-compose.prod.yml logs beat | grep -E 'beat: Starting|Sending due task'   # Starting only
     ```
 
     Beat keeps its schedule in memory (`CELERY_BEAT_SCHEDULER = "celery.beat:Scheduler"`), so
