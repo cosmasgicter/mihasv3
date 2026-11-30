@@ -35,7 +35,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,6 +140,18 @@ function prominentControls(container: HTMLElement): HTMLButtonElement[] {
 }
 
 /**
+ * fixall F2.6: until the acceptance letter's setup read answers, the letter shows one
+ * disabled "Checking letter setup…" control and no Prepare or email. The claims in the
+ * cases that wait for this are about the surface once the read has answered (here it
+ * answers that the letter can be prepared), so they wait for it rather than assert
+ * the first render.
+ */
+async function letterReadAnswered() {
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /checking letter setup/i, hidden: true })).toBeNull(),
+  )
+}
+/**
  * The first element of a list, asserted rather than assumed.
  *
  * `noUncheckedIndexedAccess` is on in this workspace, and an `!` here would turn
@@ -169,8 +181,9 @@ describe('DocumentButtons at panel density — one primary action (STU-05)', () 
     )
   }
 
-  it('says what the platform has before it offers any control', () => {
+  it('says what the platform has before it offers any control', async () => {
     const { container } = renderApproved()
+    await letterReadAnswered()
     const summary = screen.getByTestId('document-status-summary')
 
     // SJR task 3.20 (R5-f): nothing is issued in this case (the issued list is
@@ -183,8 +196,9 @@ describe('DocumentButtons at panel density — one primary action (STU-05)', () 
     expect(summary.compareDocumentPosition(firstControl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   })
 
-  it('gives exactly one document a prominent control, whatever else is available', () => {
+  it('gives exactly one document a prominent control, whatever else is available', async () => {
     const { container } = renderApproved()
+    await letterReadAnswered()
     // Approved + verified payment offers the letter *and* the slip *and* the
     // receipt. Before 11.3 that was three equally prominent buttons plus three
     // email affordances; it is one now.
@@ -194,8 +208,9 @@ describe('DocumentButtons at panel density — one primary action (STU-05)', () 
     )
   })
 
-  it('loses no command: the sheet names every one it hides, and holds them', () => {
+  it('loses no command: the sheet names every one it hides, and holds them', async () => {
     renderApproved()
+    await letterReadAnswered()
     const trigger = screen.getByTestId('document-options-trigger')
 
     // The letter's email, plus a download and an email for the slip and the
@@ -355,8 +370,9 @@ describe('DocumentButtons at row density — live status stays out of dense rows
     expect(prominentControls(container)).toHaveLength(0)
   })
 
-  it('still loses no command — the download moves into the sheet, it does not vanish', () => {
+  it('still loses no command — the download moves into the sheet, it does not vanish', async () => {
     renderRow()
+    await letterReadAnswered()
     const trigger = screen.getByTestId('document-options-trigger')
     // Six: the primary's download and email, plus both commands for the two others.
     expect(trigger.textContent).toContain('(6)')
@@ -384,8 +400,9 @@ describe('DocumentButtons at row density — live status stays out of dense rows
     ).toBe(true)
   })
 
-  it('still says what the platform has, before the one control', () => {
+  it('still says what the platform has, before the one control', async () => {
     renderRow()
+    await letterReadAnswered()
     // The row is de-densified, not made mute: the status sentence is the whole
     // point of "present status first".
     // SJR task 3.20 (R5-f): nothing is issued here, so the sentence says the

@@ -171,19 +171,21 @@ describe('DocumentButtons — status-gated action visibility (R17.1)', () => {
     expect(container.childElementCount).toBe(0)
   })
 
-  it('offers the acceptance-letter action only when the application is approved', () => {
+  it('offers the acceptance-letter action only when the application is approved', async () => {
     render(<DocumentButtons applicationId={APP_ID} status="approved" paymentStatus={null} />)
-    // The acceptance action is offered (rendered once for desktop + once for mobile).
-    expect(screen.getAllByText('acceptance letter').length).toBeGreaterThan(0)
+    // The acceptance action is offered once the letter's setup read has answered
+    // (fixall F2.6: until then the letter shows "Checking letter setup…").
+    expect((await screen.findAllByText('acceptance letter')).length).toBeGreaterThan(0)
     // The conditional-offer action is NOT offered for an approved application.
     expect(screen.queryByText('conditional acceptance')).toBeNull()
   })
 
-  it('offers the conditional-offer action only when conditionally approved', () => {
+  it('offers the conditional-offer action only when conditionally approved', async () => {
     render(
       <DocumentButtons applicationId={APP_ID} status="conditionally_approved" paymentStatus={null} />,
     )
-    expect(screen.getAllByText('conditional acceptance').length).toBeGreaterThan(0)
+    // Once the letter's setup read has answered (fixall F2.6).
+    expect((await screen.findAllByText('conditional acceptance')).length).toBeGreaterThan(0)
     expect(screen.queryByText('acceptance letter')).toBeNull()
   })
 
@@ -349,8 +351,9 @@ describe('DocumentButtons — ready actions stream stored backend records (R17.2
   it('prepares the official acceptance letter through the backend service, never @/lib/pdf', async () => {
     generateMock.mockResolvedValue({ document_type: 'acceptance_letter', status: 'ready' })
     render(<DocumentButtons applicationId={APP_ID} status="approved" paymentStatus={null} />)
-    // Desktop + mobile both render the action; click the first.
-    fireEvent.click(screen.getAllByText('acceptance letter')[0])
+    // Desktop + mobile both render the action; click the first. Prepare is offered
+    // once the letter's setup read has answered (fixall F2.6).
+    fireEvent.click((await screen.findAllByText('acceptance letter'))[0])
     await waitFor(() => {
       expect(generateMock).toHaveBeenCalledWith(APP_ID, 'acceptance_letter')
     })
@@ -370,7 +373,8 @@ describe('DocumentButtons — ready actions stream stored backend records (R17.2
 
     render(<DocumentButtons applicationId={APP_ID} status="approved" paymentStatus={null} />)
 
-    fireEvent.click(screen.getAllByText('acceptance letter')[0])
+    // Prepare is offered once the letter's setup read has answered (fixall F2.6).
+    fireEvent.click((await screen.findAllByText('acceptance letter'))[0])
 
     expect(await screen.findByText('Setup required')).toBeTruthy()
     expect(downloadMock).not.toHaveBeenCalled()

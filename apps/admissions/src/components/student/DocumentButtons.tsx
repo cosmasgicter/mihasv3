@@ -43,7 +43,7 @@
  * asks). Order and prominence are this file's only decision, and they are made by
  * the pure {@link presentOfficialDocuments}.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Award,
@@ -51,6 +51,7 @@ import {
   ExternalLink,
   FileCheck,
   FileText,
+  Loader2,
   Mail,
   RotateCcw,
 } from 'lucide-react'
@@ -67,6 +68,10 @@ import { documentOpenHref, OPENABLE_OFFICIAL_TYPES, type OpenableOfficialType } 
 import { isOfficialDocumentOffered } from '@/lib/officialDocumentGate'
 import {
   announceOfficialDocumentState,
+  LETTER_SETUP_CHECK_FAILED,
+  LETTER_SETUP_CHECKING,
+  LETTER_SETUP_CHECKING_LABEL,
+  letterSetupCheckFailedMessage,
   officialDocumentOverflowLabel,
   officialDocumentSummary,
   officialDocumentUnavailableMessage,
@@ -108,6 +113,16 @@ interface DocumentButtonsProps {
  * exists without a state write on every render of every document.
  */
 type DocumentEmailRegistry = Map<string, () => Promise<void>>
+
+/**
+ * What one document can offer right now (fixall F2.6).
+ *
+ * A profile-required letter is `checking` until its setup read answers (and while the
+ * issued list that decides whether the read is needed is still loading), and
+ * `check_failed` when that read failed. `not_available` is the read's answer that the
+ * school has not set the letter up (SJR R7-d). Everything else is `available`.
+ */
+type DocumentAvailability = 'available' | 'checking' | 'check_failed' | 'not_available'
 
 /**
  * The text of the control that makes a document, by UI state.
@@ -161,7 +176,7 @@ interface OfficialDocActionProps {
   /** `primary` gets the prominent button; `listed` sits inside the sheet. */
   placement: 'primary' | 'listed'
   /** Report state upward so the surface can hold **one** live region (R16.2). */
-  onUiState: (documentType: string, uiState: OfficialDocumentUiState, notAvailableYet: boolean) => void
+  onUiState: (documentType: string, uiState: OfficialDocumentUiState, availability: DocumentAvailability) => void
   /** Where to register this document's email command for the sheet to call. */
   emailRegistry?: DocumentEmailRegistry
   /** True when the status sentence above the controls already names this document. */
@@ -208,20 +223,28 @@ function OfficialDocAction({
     email,
     setupKnownFromRead,
     checkSetup,
+    setupCheck,
   } = useOfficialDocument(applicationId, documentType as OfficialDocumentType)
   const { brandName, isWhiteLabel } = usePortalBrand()
+  const asksSetup = PROFILE_REQUIRED_LETTER_TYPES.includes(documentType)
 
   // SJR R7-d: a letter the school has not set up is learned from a read, so the
   // student is never offered a Prepare that can only fail. Slips and receipts are
   // not profile-required and are not asked about.
   useEffect(() => {
-    if (issuedKnown && !issued && PROFILE_REQUIRED_LETTER_TYPES.includes(documentType)) {
+    if (issuedKnown && !issued && asksSetup) {
       void checkSetup()
     }
-  }, [checkSetup, documentType, issued, issuedKnown])
+  }, [asksSetup, checkSetup, issued, issuedKnown])
   const { addToast } = useToastStore()
   const openRef = useRef<HTMLAnchorElement>(null)
   const focusOpenRef = useRef(false)
+  const unavailableRef = useRef<HTMLDivElement>(null)
+  // True while the student's focus is on this document's control (fixall F2.6). A
+  // blur with no new target is focus going nowhere (the control was removed, or the
+  // window lost focus), so it does not clear this: the layout effect below then knows
+  // where the student was when the control's replacement arrives.
+  const controlFocusedRef = useRef(false)
 
   const handlePrepare = useCallback(async () => {
     const ok = await prepare()
@@ -252,6 +275,27 @@ function OfficialDocAction({
     }
   }, [href])
 
+  // fixall F2.6 (decided 2026-11-30 under the owner's full approval): a letter offers
+  // Prepare and Email only once its setup read has answered. Until then, including
+  // while the issued list that decides whether the read is needed is loading, its
+  // control is a disabled "Checking letter setup…"; a failed read offers a retry of
+  // the read. All three, and Prepare, are one button element, so a student who
+  // presses "Try again" keeps focus through the check and onto Prepare.
+  const setupPending =
+    asksSetup &&
+    !href &&
+    !setupKnownFromRead &&
+    (!issuedKnown || (!issued && (setupCheck === 'unasked' || setupCheck === 'checking')))
+  const setupCheckFailed =
+    asksSetup && !href && !setupKnownFromRead && issuedKnown && !issued && setupCheck === 'failed'
+  const availability: DocumentAvailability = setupKnownFromRead
+    ? 'not_available'
+    : setupPending
+      ? 'checking'
+      : setupCheckFailed
+        ? 'check_failed'
+        : 'available'
+
   /**
    * The platform emails an official record to its owner and refuses any other
    * address with `RECIPIENT_NOT_PERMITTED` (task 10.4). So this is one command
@@ -268,8 +312,8 @@ function OfficialDocAction({
   }, [addToast, copy.noun, email, error])
 
   useEffect(() => {
-    onUiState(documentType, uiState, setupKnownFromRead)
-  }, [documentType, onUiState, setupKnownFromRead, uiState])
+    onUiState(documentType, uiState, availability)
+  }, [availability, documentType, onUiState, uiState])
 
   useEffect(() => {
     if (!emailRegistry) return
@@ -296,6 +340,23 @@ function OfficialDocAction({
       ? 'min-h-touch-lg w-full justify-center gap-2 px-6 text-base font-semibold shadow-sm sm:w-auto'
       : 'min-h-touch w-full justify-start gap-2'
 
+  // Which element holds this document's one action. When the control is replaced by
+  // the Open link or by the "not available yet" note while the student's focus is on
+  // it, focus follows to the replacement instead of falling to the page (fixall F2.6).
+  const slot = canOpen && href ? 'open' : setupKnownFromRead ? 'not_available' : 'control'
+  useLayoutEffect(() => {
+    if (slot === 'control' || !controlFocusedRef.current) return
+    controlFocusedRef.current = false
+    const active = document.activeElement
+    if (active && active !== document.body && active.isConnected) return
+    const target = slot === 'open' ? openRef.current : unavailableRef.current
+    target?.focus({ preventScroll: true })
+  }, [slot])
+
+  const retrySetupCheck = useCallback(() => {
+    void checkSetup()
+  }, [checkSetup])
+
   return (
     <div
       className="flex w-full flex-col gap-2"
@@ -318,24 +379,57 @@ function OfficialDocAction({
           </a>
         </Button>
       ) : setupKnownFromRead ? null : (
+        // `aria-disabled`, not `disabled`, while the setup read is outstanding: a
+        // disabled button loses focus, and this element stays the same through
+        // "Try again", the check and Prepare (fixall F2.6).
         <Button
-          onClick={handlePrepare}
-          disabled={isBusy || uiState === 'setup_required'}
-          loading={showSpinnerIcon}
+          onClick={setupPending ? undefined : setupCheckFailed ? retrySetupCheck : handlePrepare}
+          onFocus={() => {
+            controlFocusedRef.current = true
+          }}
+          onBlur={(event) => {
+            if (event.relatedTarget) controlFocusedRef.current = false
+          }}
+          disabled={!setupPending && !setupCheckFailed && (isBusy || uiState === 'setup_required')}
+          // Only while checking: otherwise the Button keeps setting it from `disabled`.
+          {...(setupPending ? { 'aria-disabled': true } : {})}
+          loading={!setupPending && !setupCheckFailed && showSpinnerIcon}
           variant={placement === 'primary' ? 'primary' : 'outline'}
           size={placement === 'primary' ? 'lg' : 'sm'}
-          className={controlClassName}
+          className={`${controlClassName} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+          data-setup-check={availability === 'available' ? undefined : availability}
         >
-          {leadingIcon}
-          {stateLabel ?? (
+          {setupPending ? (
             <>
-              Prepare <span>{copy.noun}</span>
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {LETTER_SETUP_CHECKING_LABEL}
+            </>
+          ) : setupCheckFailed ? (
+            <>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Try again
+            </>
+          ) : (
+            <>
+              {leadingIcon}
+              {stateLabel ?? (
+                <>
+                  Prepare <span>{copy.noun}</span>
+                </>
+              )}
             </>
           )}
         </Button>
       )}
 
-      {placement === 'listed' && !setupKnownFromRead && (
+      {setupCheckFailed && !statedInSummary && (
+        // The primary letter's summary sentence already says this (R16.5).
+        <p className="break-words text-base sm:text-sm text-muted-foreground">
+          {letterSetupCheckFailedMessage(copy.noun)}
+        </p>
+      )}
+
+      {placement === 'listed' && availability === 'available' && (
         <Button
           onClick={handleEmail}
           disabled={isBusy || uiState === 'setup_required'}
@@ -356,16 +450,20 @@ function OfficialDocAction({
       )}
 
       {setupKnownFromRead && (
-        <OfficialDocumentRecovery
-          message={officialDocumentUnavailableMessage(copy.noun, isWhiteLabel ? brandName : null, {
-            statedElsewhere: statedInSummary,
-          })}
-          canRetry={false}
-          isSetupRequired
-          notAvailableYet
-          applicationNumber={applicationNumber}
-          documentLabel={copy.noun}
-        />
+        // Focusable from code only, so focus has somewhere to go when the checking
+        // control it was on is replaced by this note (fixall F2.6).
+        <div ref={unavailableRef} tabIndex={-1} className="outline-none">
+          <OfficialDocumentRecovery
+            message={officialDocumentUnavailableMessage(copy.noun, isWhiteLabel ? brandName : null, {
+              statedElsewhere: statedInSummary,
+            })}
+            canRetry={false}
+            isSetupRequired
+            notAvailableYet
+            applicationNumber={applicationNumber}
+            documentLabel={copy.noun}
+          />
+        </div>
       )}
 
       {!setupKnownFromRead && (isSetupRequired || uiState === 'failed') && (
@@ -401,8 +499,11 @@ export function DocumentButtons({
   const { isIssued, isHistorical, isLoading: issuedLoading, refresh: refreshIssued } =
     useIssuedOfficialDocuments(applicationId)
   const [uiStates, setUiStates] = useState<Record<string, OfficialDocumentUiState>>({})
-  // Types the school has not set up, learned from a read (SJR R7-d): they offer no control.
-  const [notAvailable, setNotAvailable] = useState<Record<string, boolean>>({})
+  // What each type can offer now (fixall F2.6): `not_available` is a type the school has
+  // not set up, learned from a read (SJR R7-d), and offers no control; a letter whose
+  // read has not answered (`checking`) or failed (`check_failed`) offers one control and
+  // no email.
+  const [availability, setAvailability] = useState<Record<string, DocumentAvailability>>({})
 
   const presentation = useMemo(() => {
     const candidates: OfficialDocumentType[] = [
@@ -431,10 +532,10 @@ export function DocumentButtons({
   const emailRegistry = useRef<DocumentEmailRegistry>(new Map()).current
 
   const handleUiState = useCallback(
-    (documentType: string, uiState: OfficialDocumentUiState, notAvailableYet: boolean) => {
+    (documentType: string, uiState: OfficialDocumentUiState, offers: DocumentAvailability) => {
       setUiStates((current) => (current[documentType] === uiState ? current : { ...current, [documentType]: uiState }))
-      setNotAvailable((current) =>
-        current[documentType] === notAvailableYet ? current : { ...current, [documentType]: notAvailableYet },
+      setAvailability((current) =>
+        current[documentType] === offers ? current : { ...current, [documentType]: offers },
       )
     },
     [],
@@ -445,13 +546,38 @@ export function DocumentButtons({
     return null
   }
 
-  const summary = officialDocumentSummary(presentation, uiStates)
+  // Before a document has reported, a letter that is not issued is `checking`: its own
+  // control already says so on its first render, and the sentence above it must not
+  // say "can be prepared now" for that render (fixall F2.6).
+  const offersOf = (documentType: string): DocumentAvailability =>
+    availability[documentType] ??
+    (PROFILE_REQUIRED_LETTER_TYPES.includes(documentType) && !isIssued(documentType) ? 'checking' : 'available')
+  // A letter whose setup read has not answered, or failed, is presented as that, not as
+  // the idle state it holds meanwhile.
+  const presentedStates: Record<string, string> = Object.fromEntries(
+    presentation.all.map(({ documentType }) => {
+      const offers = offersOf(documentType)
+      const state = uiStates[documentType] ?? 'idle'
+      return [
+        documentType,
+        offers === 'checking'
+          ? LETTER_SETUP_CHECKING
+          : offers === 'check_failed'
+            ? LETTER_SETUP_CHECK_FAILED
+            : state,
+      ]
+    }),
+  )
+  const summary = officialDocumentSummary(presentation, presentedStates)
   // A document the school has not set up is a resting state the summary already
   // states, not work in progress, so it must not outrank (worst-news-first) the
   // narration of a document the student is actually preparing.
   const announcement = announceOfficialDocumentState(
     Object.fromEntries(
-      Object.entries(uiStates).map(([type, state]) => [type, notAvailable[type] ? 'idle' : state]),
+      Object.entries(presentedStates).map(([type, state]) => [
+        type,
+        offersOf(type) === 'not_available' ? 'idle' : state,
+      ]),
     ),
     presentation,
   )
@@ -460,13 +586,18 @@ export function DocumentButtons({
   //
   // A document the school has not set up offers no control at all (SJR R7-d: no
   // Prepare, and an email of something that does not exist is a dead command), so
-  // it contributes nothing to the count. The count must equal what opening the
-  // sheet reveals.
-  const commandsOf = (documentType: string, ifAvailable: number) =>
-    notAvailable[documentType] ? 0 : ifAvailable
+  // it contributes nothing to the count. A letter whose setup read has not answered,
+  // or failed, holds its one control ("Checking letter setup…" or "Try again") and no
+  // email (fixall F2.6). The count must equal what opening the sheet reveals.
+  const commandsOf = (documentType: string, ifAvailable: number, ifChecking: number) => {
+    const offers = offersOf(documentType)
+    if (offers === 'not_available') return 0
+    if (offers === 'checking' || offers === 'check_failed') return ifChecking
+    return ifAvailable
+  }
   const overflowCount =
-    commandsOf(primary.documentType, density === 'row' ? 2 : 1) +
-    secondary.reduce((total, document) => total + commandsOf(document.documentType, 2), 0)
+    commandsOf(primary.documentType, density === 'row' ? 2 : 1, density === 'row' ? 1 : 0) +
+    secondary.reduce((total, document) => total + commandsOf(document.documentType, 2, 1), 0)
   // The hook's own re-entrancy guard (`if (inflight) return false`) is what makes
   // a double tap safe; this only keeps the control from *looking* available while
   // the platform is already working on that document.
@@ -568,7 +699,7 @@ export function DocumentButtons({
       >
         {density === 'row' && primaryAction}
 
-        {density === 'panel' && !notAvailable[primary.documentType] && (
+        {density === 'panel' && offersOf(primary.documentType) === 'available' && (
           <Button
             onClick={() => void emailRegistry.get(primary.documentType)?.()}
             disabled={primaryBusy || primaryState === 'setup_required'}

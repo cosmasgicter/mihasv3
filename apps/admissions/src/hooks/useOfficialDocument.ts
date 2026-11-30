@@ -46,6 +46,14 @@ import {
 /** The UI states the student/admin document surfaces render (R7.2, R7.7). */
 export type OfficialDocumentUiState = 'idle' | 'generating' | 'queued' | 'ready' | 'failed' | 'setup_required'
 
+/**
+ * Where the setup read ({@link UseOfficialDocumentResult.checkSetup}) stands (fixall
+ * F2.6): not asked yet, in flight, answered (whatever the answer was), or failed. A
+ * surface offers a letter's Prepare and Email only once the read has answered, because
+ * until then it cannot know whether either can work.
+ */
+export type OfficialDocumentSetupCheck = 'unasked' | 'checking' | 'answered' | 'failed'
+
 /** Polling cadence while the backend works through a `queued` document. */
 export const OFFICIAL_DOC_POLL_INTERVAL_MS = 3_000
 /** Bound on poll attempts so a stuck `queued` document degrades to `failed`. */
@@ -197,10 +205,13 @@ export interface UseOfficialDocumentResult {
   setupKnownFromRead: boolean
   /**
    * Ask the platform, without requesting anything, whether this document is
-   * blocked on school setup. Only a `setup_required` answer changes state: every
-   * other answer belongs to `useIssuedOfficialDocuments` or to `prepare()`.
+   * blocked on school setup. Only a `setup_required` answer changes the document's
+   * state: every other answer belongs to `useIssuedOfficialDocuments` or to
+   * `prepare()`. {@link UseOfficialDocumentResult.setupCheck} says where the read is.
    */
   checkSetup: () => Promise<void>
+  /** Where the setup read stands: `unasked`, `checking`, `answered` or `failed` (fixall F2.6). */
+  setupCheck: OfficialDocumentSetupCheck
 }
 
 /**
@@ -219,6 +230,7 @@ export function useOfficialDocument(
   const [job, setJob] = useState<OfficialDocumentJob | null>(null)
   const [historical, setHistorical] = useState(false)
   const [setupKnownFromRead, setSetupKnownFromRead] = useState(false)
+  const [setupCheck, setSetupCheck] = useState<OfficialDocumentSetupCheck>('unasked')
 
   const mountedRef = useRef(true)
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -268,20 +280,27 @@ export function useOfficialDocument(
   )
 
   const checkSetup = useCallback(async (): Promise<void> => {
+    setSetupCheck('checking')
     try {
       const payload = await officialDocumentService.getOfficialDocument(applicationId, documentType)
-      if (payload?.status !== 'setup_required' || !mountedRef.current) return
-      absorb(payload)
-      setSetupKnownFromRead(true)
-      setSetupRequired(true)
+      if (!mountedRef.current) return
+      if (payload?.status === 'setup_required') {
+        absorb(payload)
+        setSetupKnownFromRead(true)
+        setSetupRequired(true)
+      }
+      setSetupCheck('answered')
     } catch {
-      // Quiet by design: a failed read leaves the surface as it was, and
-      // `prepare()` reports its own errors.
+      // A failed read is reported as `failed`, not swallowed (fixall F2.6): the
+      // surface then offers a retry of the read rather than a Prepare it cannot
+      // know will work.
+      if (mountedRef.current) setSetupCheck('failed')
     }
   }, [absorb, applicationId, documentType])
 
   const reset = useCallback(() => {
     if (!mountedRef.current) return
+    setSetupCheck('unasked')
     setSetupKnownFromRead(false)
     setStatus(null)
     setError(null)
@@ -416,5 +435,6 @@ export function useOfficialDocument(
     reset,
     setupKnownFromRead,
     checkSetup,
+    setupCheck,
   }
 }

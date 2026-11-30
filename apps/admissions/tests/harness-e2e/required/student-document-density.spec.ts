@@ -548,13 +548,15 @@ test('every command the sheet hides is reachable and operable by keyboard', asyn
 
   const panel = page.getByTestId('application-document-actions');
   // The surface learns from a read whether the school has set up the letter (SJR
-  // R7-d, task 5.4). Until that read answers, the letter still offers its Prepare and
-  // the sheet still holds its email: five commands, not four. A list taken before
-  // the answer and walked by index after it met a sheet that had changed under it:
-  // the fifth command was gone (`nth(4)` timed out, finish run W2), or the letter's
-  // email left while it held focus (finish run W6). So wait for the platform's
-  // answer first, as journey 1 does: the commands this journey walks are then the
-  // ones the student is left with.
+  // R7-d, task 5.4). Before fixall F2.6, the letter offered its Prepare and the sheet
+  // held its email until that read answered: five commands, then four. A list taken
+  // before the answer and walked by index after it met a sheet that had changed under
+  // it: the fifth command was gone (`nth(4)` timed out, finish run W2), or the
+  // letter's email left while it held focus (finish run W6). Since F2.6 the letter
+  // shows a disabled "Checking letter setup…" and no email until the answer, so the
+  // sheet no longer shrinks under the list; the journey still waits for the
+  // platform's answer first, as journey 1 does, so the commands it walks are the ones
+  // the student is left with.
   await expect(panel.getByTestId('document-status-summary')).toContainText(/isn.t available yet/i);
   const trigger = panel.getByTestId('document-options-trigger');
   await expect(trigger).toBeVisible();

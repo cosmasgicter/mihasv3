@@ -117,6 +117,31 @@ export function officialDocumentUnavailableMessage(
   return statedElsewhere ? detail : `Your ${noun} isn't available yet. ${detail}`
 }
 
+/**
+ * The two presentation states of a profile-required letter whose setup read has not
+ * answered (fixall F2.6, decided 2026-11-30 under the owner's full approval). They are
+ * not backend states and never leave the surface: the surface passes them to
+ * {@link officialDocumentSummary} and {@link announceOfficialDocumentState} in place of
+ * the letter's UI state while they hold.
+ *
+ * - `LETTER_SETUP_CHECKING`: the read is in flight (or the list that decides whether
+ *   it is needed is). The letter shows a disabled "Checking letter setup…" control and
+ *   no Prepare or Email, because either could only fail if the school has not set the
+ *   letter up.
+ * - `LETTER_SETUP_CHECK_FAILED`: the read failed. The letter offers a retry of the
+ *   read, and says why.
+ */
+export const LETTER_SETUP_CHECKING = 'setup_checking'
+export const LETTER_SETUP_CHECK_FAILED = 'setup_check_failed'
+
+/** The disabled control's label while a letter's setup read is outstanding. */
+export const LETTER_SETUP_CHECKING_LABEL = 'Checking letter setup…'
+
+/** What a student reads when a letter's setup read failed (fixall F2.6). */
+export function letterSetupCheckFailedMessage(noun: string): string {
+  return `We couldn't check whether your ${noun} can be prepared. Check your connection, then try again.`
+}
+
 export interface OfficialDocumentPresentationInput {
   /** The document types this application has, in any order. */
   readonly available: readonly string[]
@@ -234,6 +259,15 @@ export function officialDocumentSummary(
   const noun = primary.copy.noun
   const state = states[primary.documentType]
 
+  // A letter whose setup read has not answered is neither "can be prepared now" nor
+  // "isn't available yet": the surface does not know which (fixall F2.6).
+  if (state === LETTER_SETUP_CHECKING) {
+    return `Checking whether your ${noun} can be prepared.`
+  }
+  if (state === LETTER_SETUP_CHECK_FAILED) {
+    return letterSetupCheckFailedMessage(noun)
+  }
+
   let lead: string
   if (state === 'generating' || state === 'queued') {
     lead = `Your ${noun} is being prepared`
@@ -294,6 +328,11 @@ export function announceOfficialDocumentState(
 
   const failed = find(['failed', 'setup_required'])
   if (failed) return `Your ${named(failed)} could not be prepared.`
+
+  // A failed setup read is news the student can act on (a retry), so it is said; the
+  // read in flight is not work the student asked for, so it is not (fixall F2.6).
+  const checkFailed = find([LETTER_SETUP_CHECK_FAILED])
+  if (checkFailed) return `We couldn't check your ${named(checkFailed)}.`
 
   const working = find(['generating', 'queued'])
   if (working) return `Preparing your ${named(working)}. This can take a moment.`
