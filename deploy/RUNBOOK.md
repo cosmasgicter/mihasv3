@@ -120,11 +120,23 @@ docker run --rm postgres:17-alpine \
   pg_dump --no-owner --no-privileges --format=custom \
   "postgresql://<neon-user>:<neon-pass>@<neon-host>/<neon-db>?sslmode=require" \
   > neon-dump.pgcustom
+# The source's application count, read now, for 3d and 3e.
+docker run --rm postgres:17-alpine \
+  psql -tA -c "SELECT count(*) FROM applications" \
+  "postgresql://<neon-user>:<neon-pass>@<neon-host>/<neon-db>?sslmode=require" \
+  > source-applications.count
 
-# 3b. Bring up ONLY postgres first so it can receive the restore.
+# 3b. Bring up ONLY postgres first so it can receive the restore, and wait for the
+# real server: on a new volume the image first runs a socket-only init server.
 docker compose -f docker-compose.prod.yml --env-file .env up -d postgres
-sleep 10   # let it initialise
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'until pg_isready -q -h localhost -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done'
+```
 
+3c, 3d and 3e are three blocks. Run each one on its own and read its output before
+the next. 3c restores, 3d counts, and only 3e deletes the dump, after checking both.
+
+```bash
 # 3c. Restore into the local container. POSTGRES_USER and POSTGRES_DB live in the
 # container's environment, not in this shell, so they are expanded inside the container
 # (sh -c '...'). Typed with "$POSTGRES_USER" in the host shell, the command becomes
@@ -137,13 +149,27 @@ if docker compose -f docker-compose.prod.yml exec -T postgres \
 else
   echo "restore FAILED: neon-dump.pgcustom is kept; fix the cause and run 3c again" >&2
 fi
+```
 
-# 3d. Sanity check row counts against the source.
+```bash
+# 3d. Sanity check: the tables, and the application count next to the source's.
 docker compose -f docker-compose.prod.yml exec -T postgres \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"'
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt"'
+echo "applications: source $(cat source-applications.count), restored $(docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM applications"')"
+```
 
-# 3e. Only when 3c printed "restore ok" and the counts in 3d match the source:
-shred -u neon-dump.pgcustom   # don't leave a DB dump on disk
+```bash
+# 3e. Delete the dump only when the restored count equals the source's. After a failed
+# restore the table is missing or empty, so the counts differ and the dump is kept.
+source_count="$(cat source-applications.count)"
+restored_count="$(docker compose -f docker-compose.prod.yml exec -T postgres \
+  sh -c 'psql -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM applications"' 2>/dev/null)"
+if [ -n "$source_count" ] && [ "$source_count" = "$restored_count" ]; then
+  shred -u neon-dump.pgcustom && rm -f source-applications.count && echo "dump shredded"   # don't leave a DB dump on disk
+else
+  echo "dump KEPT: source count '${source_count}', restored count '${restored_count}'" >&2
+fi
 ```
 
 > The backend image runs `apply_sql_migrations` on boot. Because this repo uses
