@@ -462,6 +462,24 @@
   - _Requirements: R12.3-R12.7, R15.9_
   - _Findings: STU-09, DATA-11_
   - _Evidence: deterministic adapter matrix including refresh/delayed/duplicate callback_
+  - Changed assertions, fixall F1.3 (2026-11-30, decided under the owner's full approval: nothing may expire a
+    payment that may have succeeded, so `PaymentService.expire_stale` asks the provider through `verify` first and
+    expires only on Lenco's own "no collection" answer or a payment with no reference, at most 5 provider checks
+    per run). Each old assertion encoded the removed behaviour, an expiry with no provider answer:
+    - `backend/tests/unit/test_payment_idempotence_8_2.py::test_reconciliation_expiry_sweep_replay_converges` (an
+      8.2 single-path family test). Old: the first run expires the 48-hour-old payment with no provider involved
+      (`first == 1`), three re-runs return 0 and the snapshot is unchanged. New: the same assertions, run while the
+      provider answers "no collection under this reference", plus `provider.call_count == 1`: a re-run never asks
+      the provider again. Nothing was removed.
+    - `backend/tests/unit/test_payment_reconciliation_task.py` (its owner, the payment-hardening spec, is archived).
+      `test_expire_stale_expires_all_candidates_older_than_cutoff`: old `expired_count == 10` in one run; new
+      `runs == [5, 5]` over two runs, each payment still expired with both audit rows.
+      `test_expire_stale_is_idempotent_on_second_run`: old `first == 10`; new the two expiring runs sum to 10, and
+      the idempotent run also asks the provider nothing. `test_pending_over_24h_expired_first`: old `verify` is
+      never called for the stale payment; new the provider is asked exactly once, by the sweep, and the expired row
+      never reaches the window's verification. Two more tests (`..._just_past_cutoff`, `..._honours_batch_cap`) only
+      run inside the provider stub; their assertions are unchanged.
+    - `test_payment_single_path_8_2.py` and `test_payment_service_transitions.py` are unchanged.
 
 - [x] 8.3 Complete the student payment ownership split
   - Wizard handles pre-submit pay/defer.
@@ -471,6 +489,18 @@
   - _Requirements: R12.3-R12.7, R13.1-R13.2_
   - _Findings: STU-08, STU-09, STU-24_
   - _Evidence: golden and every recovery browser journey_
+  - Changed assertions, fixall F1.3 (2026-11-30, the same decision as the note under 8.2), in
+    `apps/admissions/tests/harness-e2e/required/payment-ownership-split.spec.ts`, the expired journey. Old: one
+    sweep run (cutoff 0 h) must report `expiredCount >= 1`, the attempt reads `expired` within 60 s, and the adapter
+    is then told the collection was abandoned. New: the adapter is first told the provider holds no collection
+    under the attempt's reference (`declareNoCollectionAtProvider`, Lenco's documented 404 body), and the sweep is
+    run until the attempt reads `expired`, within 120 s, because each run asks the provider about at most five
+    payments. The count assertion gave way to the status poll, which asserts the same outcome on the row itself.
+    Every assertion about the `/student/payment` page for an expired attempt (state, phase, "Attempt expired",
+    "nothing was charged", "Start a new payment", no disabled control, and the way out) is unchanged. Reason:
+    with the provider asked first, the adapter's default answer for an open attempt, pending, now keeps it pending.
+    This departs from Spec B Requirement 22.2, which says the file "SHALL pass unchanged"; the departure is
+    recorded there.
 
 - [x] 8.4 Make fee administration and settlement server-scoped/capability-gated
   - Add server filtering, pagination, aggregates, reconciliation state, export,
