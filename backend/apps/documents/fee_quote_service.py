@@ -52,7 +52,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.documents.fee_resolver import FeeResolver
@@ -70,6 +70,10 @@ QUOTE_REDEEMED = "redeemed"
 QUOTE_EXPIRED = "expired"
 QUOTE_SUPERSEDED = "superseded"
 QUOTE_CANCELLED = "cancelled"
+
+#: The unique index that allows one live quote per application and fee type
+#: (``2026_07_30_01_payment_fee_quotes.sql``).
+ONE_ACTIVE_QUOTE_CONSTRAINT = "uq_payment_fee_quotes_one_active"
 
 BEARER_CUSTOMER = "customer"
 BEARER_MERCHANT = "merchant"
@@ -531,7 +535,40 @@ class FeeQuoteService:
                 updated_at=now,
             )
             quote.signature = self.signature_for(quote)
-            quote.save(force_insert=True)
+            try:
+                # A savepoint, so a refused insert leaves this transaction usable.
+                with transaction.atomic():
+                    quote.save(force_insert=True)
+            except IntegrityError as exc:
+                # A first quote has no row for ``select_for_update`` to lock, so two
+                # concurrent requests (a double mount of the payment step, two tabs, a
+                # quick retry) can both reach this insert, and the slower one is
+                # refused by the one-active-quote index (found while verifying fixall
+                # F2.4: the harness answered 503). The other request has just minted
+                # the live quote for the same inputs: answer with it.
+                if ONE_ACTIVE_QUOTE_CONSTRAINT not in str(exc):
+                    raise
+                winner = (
+                    FeeQuote.objects.filter(
+                        application_id=application.id,
+                        fee_type=fee_type,
+                        status=QUOTE_ACTIVE,
+                    )
+                    .order_by("-created_at")
+                    .first()
+                )
+                if (
+                    winner is None
+                    or winner.fee_configuration_version != inputs["fee_configuration_version"]
+                    or not self.verify_signature(winner)
+                ):
+                    raise
+                logger.info(
+                    "fee quote %s minted concurrently for application %s; answering with it",
+                    winner.id,
+                    application.id,
+                )
+                return winner
 
             logger.info(
                 "fee quote %s issued for application %s: %s + %s = %s %s "
