@@ -8,6 +8,8 @@
 # Run on the box from this directory:
 #   docker compose -f docker-compose.prod.yml --env-file .env pull
 #   docker compose -f docker-compose.prod.yml --env-file .env up -d
+# beat is behind the "beat" profile: `up` creates it only once .env holds
+# COMPOSE_PROFILES=beat (see the beat service below).
 #
 # Memory budget (2GB box + 2GB swap):
 #   caddy 64m · web 640m · celery 384m · beat 128m · postgres 384m · redis 128m
@@ -86,6 +88,15 @@ services:
     image: ${BACKEND_IMAGE:?set BACKEND_IMAGE in .env}
     <<: *backend-env
     restart: unless-stopped
+    # Created only when COMPOSE_PROFILES=beat is in .env (fixall F1.3, decided
+    # 2026-11-30). A new server's first boot after the outage runs without it: web
+    # and the worker only, until manage.py outage_recovery --apply has run; the
+    # runbook's last first-boot step adds the line (docs/runbooks/new-server-deploy.md,
+    # section 6), and every later deploy then recreates beat with the new image.
+    # Two traps: an `up` with the profile taken out of .env leaves a running beat
+    # as it is (stop it with `rm -sf beat`), and a `down` without the profile
+    # active leaves the beat container in place (run `--profile beat down`).
+    profiles: ["beat"]
     # Exactly one beat instance (avoids duplicate periodic dispatches).
     command: celery -A config beat -l info
     depends_on:
