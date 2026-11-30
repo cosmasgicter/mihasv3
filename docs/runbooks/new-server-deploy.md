@@ -626,41 +626,6 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
   The first version of the copy, a recursive copy with `--include` filters, nested a second
   run under `kept/kept/`, so section 5 copies the dumps one by one.
 
-**Checked after the second review (2026-11-29), on the same machine:**
-
-- Section 5's copy block printed `copy confirmed` for three dumps and nested nothing on a
-  second run. It printed `copy NOT confirmed` for a mistyped bucket name, a wrong secret
-  key and an empty bucket, and named the dump whose kept copy had been deleted.
-- The restore with `--single-transaction`: a Neon-shaped dump restored onto a new volume,
-  and a truncated dump failed and left every table's row count as it was.
-- Celery beat on a Neon-shaped restore with synthetic rows for every group that section 5
-  counts. The counts matched the rows. After the first boot (38 scripts), each task in the
-  table of section 6 was run once by hand:
-  - the email sweep queued the four `pending`, `processing` and `retrying` rows;
-  - the payment poll expired the 30-day-old pending payment and asked the payment stand-in
-    nothing;
-  - the past interview was marked completed;
-  - both overdue conditions expired, and one application was rejected; the other still had
-    a condition under review;
-  - two drafts expired. The draft that the backfill completed had a new `updated_at` and
-    was left, and the draft without canonical ids was skipped;
-  - one enrollment expired, one waitlisted application was carried to the next intake, and
-    one deferred-payment reminder was sent;
-  - nine notifications and nine emails were queued in all. With `ZOHO_SMTP_USERNAME` and
-    `RESEND_API_KEY` empty, a queued email ended `failed` after three attempts.
-- Section 6's beat commands, on a scratch compose project: `stop beat` stopped only beat,
-  also with the placeholder image names in `.env`. A later `up` started it again. After an
-  email setting was put back, `up -d` recreated `web` and `beat` and started beat.
-- Section 8. Restoring the step-4 backup over the migrated database, as round 2's runbook
-  said, failed with 40 errors. Eight tables could not be dropped: `applications`,
-  `payments`, `programs`, `canonical_programs`, `institutions`, `intakes`, `profiles` and
-  `program_fees`. The result mixed both states. `migration_history` and the conditions were
-  back to the backup, while `applications` and `payments` kept what the boot and the tasks
-  had written, and the two tables the boot created were still there. The new block restored
-  into the emptied database with every table's row count equal to the backup's source, and
-  `web`'s next start applied the 38 scripts again. A `--single-transaction` restore over a
-  migrated database stopped at its first error and changed nothing.
-
 **Left for the owner:** the tenant white-label domains the Caddyfile does not serve
 (section 2), and the CSP that names the API origin literally (section 2). Also:
 
