@@ -106,25 +106,9 @@ lists every name the stack reads:
 | Optional, with production defaults | `NUM_PROXIES` (1: Caddy is the only proxy), `TRUSTED_PROXY_CIDRS` (loopback and private ranges, which include the compose networks), `AUTH_COOKIE_DOMAIN`, `FRONTEND_URL`, `SHARED_PORTAL_HOSTS`, `CORS_ALLOWED_ORIGIN_REGEXES`, `ENABLE_JOBS_OPS_ROUTES` (off), `READ_ONLY_MODE`, `REQUEST_METRIC_SAMPLE_RATE`, `LOG_LEVEL`, `ENVIRONMENT` (the error tracker's environment label), `JTI_REDIS_URL`, `PUBLIC_TRACKING_RATE_LIMITS`, `DOCUMENT_EXTRACT_RATE_LIMITS` and `PAYMENT_HARDENING_RATE_LIMITS` (production forces both on), `WEB_CONCURRENCY` (2 in the image) |
 | In the template, not read by production | `CSRF_TRUSTED_ORIGINS`: only the harness and local settings read it. The API's CSRF check is the `X-CSRF-Token` header, and the Django admin is same-origin |
 
-`CORS_ALLOWED_ORIGINS` must list the app and API origins. The template also lists the jobs
-origin, as `prod.py`'s default does (added to the template on 2026-11-29). Whether to keep
-it is the owner's decision:
-
-- **What listing it grants.** The list applies to every API path, with credentials allowed
-  and `X-CSRF-Token` among the exposed headers. The auth cookies (`Domain=.<domain>`,
-  `SameSite=None`) go with every request to the API, whichever site sends it. With the jobs
-  origin listed, a script on the jobs-ops site can read any API response for the signed-in
-  user, take a CSRF token from a response header and make state-changing calls: the same
-  reach as the admissions app. The jobs site's CSP allows inline scripts
-  (`script-src 'self' 'unsafe-inline'`), so a script injected there would have that reach.
-  Without the origin, such a script can still send requests with the cookies, but it cannot
-  read the answers or pass the CSRF check.
-- **What it is for.** While jobs-ops is frozen (decision D1, `ENABLE_JOBS_OPS_ROUTES` off),
-  the jobs-ops site needs only `GET /api/v1/meta/platform/` to show its "Jobs-ops is not
-  enabled" page. Without the origin it shows "Could not reach the backend" instead
-  (measured in the 2026-11-29 rehearsal).
-- Keep the origin, or leave it out until D1 is lifted and accept the error page. Allowing
-  the jobs origin on the metadata path only would need a code change.
+`CORS_ALLOWED_ORIGINS` must list the app, API and jobs origins. Without the jobs origin the
+jobs-ops app shows "Could not reach the backend" instead of its "not enabled" page (the
+template was corrected on 2026-11-29).
 
 ## 5. The data
 
@@ -464,7 +448,6 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
 **Left for the owner:** the tenant white-label domains the Caddyfile does not serve
 (section 2), and the CSP that names the API origin literally (section 2). Also:
 
-- Whether `CORS_ALLOWED_ORIGINS` keeps the jobs origin while jobs-ops is frozen (section 4).
 - The backfill that moves `updated_at` on the legacy rows it quarantines (section 5).
 - The rollback that has nothing to return to on a first deploy (section 6).
 - The Django operational admin (`/beanola-admin-panel/`): it needs Django's own tables,
