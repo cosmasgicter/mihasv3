@@ -1059,6 +1059,7 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
   - When every task is done, add `"status": "completed"` to this spec's `.config.kiro`.
   - Ask the user if questions arise.
   - _Requirements: 18.1, 19.5, 19.8, 19.9, 6.3, 7.2, 22.10_
+  - Stays open (recorded 2026-11-30, finish run, W6). The spec is complete only when no gated task is left, and two are: 6.8 (and so heading 6), which waits for a live production host (D14) for the read-only production manifest and Requirement 7.2's production comparison; and 35.1 (and so heading 35), which needs a named person to review the rendered pages and record the sign-off. The other items listed above are settled: D17 (24.8), D1.b (12.1), the D3 and D5 conflict (17.2) and the merge table (17.3) were decided 2026-11-21 under the owner's full approval, and 16.1 and 16.2 were done from the repository's production configuration (D7 option A). The rendered-design baseline holds no Requirement 19.9 entry (`bun scripts/rendered-gate-compare.ts --exit-list`: 0 of 170). The files list in `docs/archive/steering-history-2026.md` predates the finish run and is regenerated when this task closes. No `status` is added to `.config.kiro`.
 
 ## Notes
 
