@@ -151,6 +151,7 @@ const ApplicationWizardContent = () => {
   const {
     authLoading,
     restoringDraft,
+    awaitingDraftLoad,
     user,
     success,
     loading,
@@ -736,7 +737,9 @@ const ApplicationWizardContent = () => {
     navigate("/student/dashboard");
   }, [confirmLeavingEdits, navigate]);
 
-  if (authLoading || restoringDraft) {
+  // Until the load the address asks for has ended, not only while it runs: the steps
+  // then mount once (fixall F2.8, `wizardAwaitsDraftLoad`).
+  if (authLoading || restoringDraft || awaitingDraftLoad) {
     return <WizardSkeleton />;
   }
 

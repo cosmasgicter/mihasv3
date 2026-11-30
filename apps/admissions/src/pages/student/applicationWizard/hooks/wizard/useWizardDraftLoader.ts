@@ -136,6 +136,27 @@ export function parseWizardDraftIntent(
 }
 
 /**
+ * Whether the wizard is still waiting for the load its address asks for
+ * (fixall F2.8, finding W2-R2-3).
+ *
+ * The loader starts only once the draft list has arrived, and `restoringDraft` turns
+ * true only then. So for every intent that hydrates something (a selected draft, the
+ * choice between saved drafts, this device's snapshot) the first renders showed the
+ * steps, empty, and the skeleton replaced them when the load began and left when it
+ * ended: every step and the Still needed panel mounted, unmounted 0.4 to 0.7 s after
+ * navigation and mounted again (a tap in that window was lost, and the payment step
+ * asked for two fee quotes at once). The wizard now shows its skeleton until that
+ * first load has ended, so the steps mount once. A fresh start renders the empty
+ * steps at once, as before.
+ */
+export function wizardAwaitsDraftLoad(
+  draftLoaded: boolean,
+  intentMode: WizardDraftIntent["mode"],
+): boolean {
+  return !draftLoaded && intentMode !== "new";
+}
+
+/**
  * Handles initial draft loading on wizard mount. Explicit `mode=new` never
  * restores a draft, and `mode=resume&draftId=...` restores only that selected
  * server draft. Bare visits with server drafts stop at the draft-choice screen

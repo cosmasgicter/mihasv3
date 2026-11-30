@@ -176,25 +176,19 @@ async function openWizard(page: Page, applicationId: string, step?: string) {
   // On a phone the Still needed list is a closed disclosure; open it to read the
   // platform's check, then put it back as the student would find it.
   //
-  // The disclosure is opened until the list is on screen rather than checked once
-  // (platform-simplification task 22.5). While the wizard loads it unmounts the Still
-  // needed panel and mounts it again, once: measured in the pinned browser, the toggle
-  // was removed 374 to 709 ms after navigation and back 114 to 200 ms later. A one-shot
-  // `isVisible()` right after the preloader left could land in that gap and see no
-  // toggle, so nothing was opened and the list below was never found; a click just
-  // before the remount was undone by it. The broad matrix hit both in the pinned image.
+  // One check of the toggle is enough again (fixall F2.8). Task 22.5 opened the
+  // disclosure in a retry loop because the wizard unmounted the Still needed panel
+  // and mounted it again while it loaded (W2-R2-3); the wizard now mounts it once,
+  // after the draft load, and "mounts the Still needed panel ... once" below pins
+  // that. The action bar and the progress summary awaited above are in the same
+  // render as the toggle.
   const stillNeededToggle = page.getByTestId('wizard-context-toggle');
-  const blockers = page.getByTestId('wizard-current-blockers');
-  let collapsed = false;
-  await expect(async () => {
-    if (await blockers.isVisible()) return;
-    if (await stillNeededToggle.isVisible()) {
-      collapsed = true;
-      if ((await stillNeededToggle.getAttribute('aria-expanded')) !== 'true') await stillNeededToggle.click();
-    }
-    await expect(blockers).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 60_000 });
-  await expect(blockers).not.toContainText(/checking what is still needed/i, { timeout: 60_000 });
+  const collapsed = await stillNeededToggle.isVisible();
+  if (collapsed) await stillNeededToggle.click();
+  await expect(page.getByTestId('wizard-current-blockers')).not.toContainText(
+    /checking what is still needed/i,
+    { timeout: 60_000 },
+  );
   if (collapsed) await stillNeededToggle.click();
 }
 
@@ -482,6 +476,71 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
       path: join(SHOT_DIR, 'wizard-320-context-open.png'),
       fullPage: true,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // 2b. The wizard mounts once while a draft loads (fixall F2.8, W2-R2-3)
+  // ---------------------------------------------------------------------------
+  /**
+   * Measured in the pinned browser before the fix: the Still needed panel was added
+   * 226 to 453 ms after navigation, removed 374 to 709 ms after it and added again
+   * 114 to 200 ms later, because the wizard rendered its steps before the draft load
+   * began and then replaced them with the skeleton for the load. A tap in that window
+   * was lost. The wizard now shows the skeleton until the load has ended, so each of
+   * these surfaces is added once and never removed while the draft opens.
+   */
+  test('mounts the Still needed panel, the progress summary and the action bar once while a draft opens', async ({
+    page,
+    gate,
+  }) => {
+    test.setTimeout(240_000);
+    allowHarnessNoise(gate);
+
+    const offering = await configureOffering('Mount');
+    const { email, csrf } = await loginStudent(page);
+    const { applicationId } = await createDraftApplication(page.request, csrf, {
+      canonicalProgramId: offering.canonicalProgramId,
+      intakeId: offering.intakeId,
+      email,
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      const watched = ['wizard-context-panel', 'wizard-progress-summary', 'wizard-action-bar'];
+      const log: Array<{ at: number; change: 'added' | 'removed'; surface: string }> = [];
+      (window as unknown as { __wizardMounts: typeof log }).__wizardMounts = log;
+      const record = (node: Node, change: 'added' | 'removed') => {
+        if (!(node instanceof Element)) return;
+        const hits = [node, ...Array.from(node.querySelectorAll('[data-testid]'))].filter((el) =>
+          watched.includes(el.getAttribute('data-testid') ?? ''),
+        );
+        for (const el of hits) log.push({ at: Math.round(performance.now()), change, surface: el.getAttribute('data-testid')! });
+      };
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          mutation.addedNodes.forEach((node) => record(node, 'added'));
+          mutation.removedNodes.forEach((node) => record(node, 'removed'));
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+
+    await page.goto(`/student/application-wizard?mode=resume&draftId=${applicationId}`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('wizard-action-bar')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.beanola-preloader')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId('wizard-current-blockers').or(page.getByTestId('wizard-context-toggle'))).toBeVisible({
+      timeout: 60_000,
+    });
+    // Longer than the 0.7 s window the remount happened in.
+    await page.waitForTimeout(3_000);
+
+    const log = await page.evaluate(
+      () => (window as unknown as { __wizardMounts: Array<{ at: number; change: string; surface: string }> }).__wizardMounts,
+    );
+    console.log(`[wizard-mounts] ${JSON.stringify(log)}`);
+    for (const surface of ['wizard-context-panel', 'wizard-progress-summary', 'wizard-action-bar']) {
+      const changes = log.filter((entry) => entry.surface === surface).map((entry) => entry.change);
+      expect(changes, `${surface} is added once and never removed while the draft opens`).toEqual(['added']);
+    }
   });
 
   // ---------------------------------------------------------------------------

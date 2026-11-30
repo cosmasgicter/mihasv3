@@ -64,7 +64,7 @@ import {
 } from './wizard/wizardControllerUtils'
 import { useWizardSessionRecovery } from './wizard/useWizardSessionRecovery'
 import { useWizardProfileAutoPopulate } from './wizard/useWizardProfileAutoPopulate'
-import { parseWizardDraftIntent, useWizardDraftLoader } from './wizard/useWizardDraftLoader'
+import { parseWizardDraftIntent, useWizardDraftLoader, wizardAwaitsDraftLoad } from './wizard/useWizardDraftLoader'
 import { useWizardGrades } from './wizard/useWizardGrades'
 import { useWizardDraftPersistence, type DuplicateDraftConflict } from './wizard/useWizardDraftPersistence'
 import { useWizardAssignment } from './wizard/useWizardAssignment'
@@ -97,6 +97,8 @@ export {
 export interface UseWizardControllerResult {
   authLoading: boolean
   restoringDraft: boolean
+  /** The address asks for a draft load that has not ended yet (`wizardAwaitsDraftLoad`). */
+  awaitingDraftLoad: boolean
   user: ReturnType<typeof useAuth>['user']
   success: boolean
   loading: boolean
@@ -1038,6 +1040,7 @@ const useWizardController = (): UseWizardControllerResult => {
   return {
     authLoading,
     restoringDraft,
+    awaitingDraftLoad: wizardAwaitsDraftLoad(draftLoaded, wizardDraftIntent.mode),
     user,
     success,
     loading,
