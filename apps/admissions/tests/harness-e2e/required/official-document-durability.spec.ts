@@ -597,6 +597,19 @@ test('a request the broker never received is still recorded, and the dispatcher 
     'the browser opens the backend-signed stored object, never a locally rendered blob',
   ).toContain(new URL(ready.download_url).host);
   expect(openedUrl, 'and not a client-generated blob').not.toMatch(/^blob:/);
+  // fixall F2.7 (finding W2-R1-7): a browser with no PDF viewer, as the pinned
+  // headless shell is, saves the PDF and keeps the opener. The opener then says what
+  // happened and offers to open it again, instead of "Opening your document…"
+  // forever. A browser that shows PDFs has replaced the page, so there is nothing to
+  // check there.
+  if (/\/student\/documents\/open(\?|$)/.test(opened.url())) {
+    const opener = opened.getByTestId('document-open');
+    await expect(opener.getByRole('status')).toHaveText('Your document was sent to your browser.', {
+      timeout: 15_000,
+    });
+    await expect(opener.getByRole('button', { name: 'Open it again' })).toBeVisible();
+    await expect(opener.getByText('Opening your document…')).toHaveCount(0);
+  }
   await opened.close();
 
   expect(gate.consoleErrors, 'no console errors').toEqual([]);

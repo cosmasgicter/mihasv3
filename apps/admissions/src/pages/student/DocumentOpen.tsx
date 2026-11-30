@@ -16,10 +16,21 @@
  *
  * Logging records the kind, code and status of a failure and never an id, URL or
  * filename.
+ *
+ * After the hand-off (fixall F2.7, finding W2-R1-7, decided 2026-11-30 under the
+ * owner's full approval). A browser that can show the document replaces this page with
+ * it. One that cannot (no PDF viewer, as on many phones and in Playwright's headless
+ * shell) saves it as a download and stays here, and this page used to keep saying
+ * "Opening your document…" forever. So once the URL has been handed to the browser and
+ * the page is still here {@link DOCUMENT_HANDED_OFF_AFTER_MS} later, it says what
+ * happened, that the document was sent to the browser and may be in the downloads, and
+ * offers "Open it again", which signs a fresh URL and hands it over again. The status
+ * line is one element throughout, so the change is announced, and the button keeps
+ * focus through a reopen.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Loader2, Mail, RotateCcw } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, FileText, Loader2, Mail, RotateCcw } from 'lucide-react'
 
 import { Seo } from '@/components/seo/Seo'
 import { Button } from '@/components/ui/Button'
@@ -37,9 +48,14 @@ import { pathFor } from '@/routes/routeRegistry'
 import { documentService } from '@/services/documents'
 import { officialDocumentService } from '@/services/officialDocuments'
 
-/** What the page is showing. `opening` is the only state that navigates away. */
+/**
+ * What the page is showing. `opening` and a `reopening` hand-off are the only states
+ * that navigate away. `handed_off` is a page the browser did not replace after it was
+ * given the document's URL (fixall F2.7).
+ */
 type OpenState =
   | { kind: 'opening' }
+  | { kind: 'handed_off'; reopening: boolean }
   | { kind: 'invalid' }
   | { kind: 'not_found' }
   | { kind: 'unavailable' }
@@ -47,6 +63,17 @@ type OpenState =
   | { kind: 'not_prepared'; message: string; retry: boolean }
 
 export const DOCUMENT_LINK_UNAVAILABLE_CODE = 'DOCUMENT_LINK_UNAVAILABLE'
+
+/**
+ * How long after handing the URL to the browser the page says it did (fixall F2.7). A
+ * browser that shows the document has replaced this page by then; one that saved it
+ * as a download has started that download.
+ */
+export const DOCUMENT_HANDED_OFF_AFTER_MS = 2_500
+
+/** What the page says once the browser has been given the document (fixall F2.7). */
+export const DOCUMENT_HANDED_OFF_MESSAGE = 'Your document was sent to your browser.'
+export const DOCUMENT_HANDED_OFF_DETAIL = "If it didn't open in this tab, look for it in your downloads."
 
 class OpenOutcome extends Error {
   constructor(readonly state: OpenState) {
@@ -187,10 +214,21 @@ export default function DocumentOpen() {
       return undefined
     }
     let cancelled = false
-    setState({ kind: 'opening' })
+    let handedOffTimer: ReturnType<typeof setTimeout> | null = null
+    // "Open it again" keeps the hand-off panel, with its button busy, rather than
+    // going back to the first spinner: the button the student pressed stays put.
+    setState((current) =>
+      current.kind === 'handed_off' ? { kind: 'handed_off', reopening: true } : { kind: 'opening' },
+    )
     resolveOpenUrl(target)
       .then((url) => {
-        if (!cancelled) window.location.replace(url)
+        if (cancelled) return
+        window.location.replace(url)
+        // Still here after a moment: the browser kept this page, so it saved the
+        // document rather than showing it (fixall F2.7).
+        handedOffTimer = setTimeout(() => {
+          if (!cancelled) setState({ kind: 'handed_off', reopening: false })
+        }, DOCUMENT_HANDED_OFF_AFTER_MS)
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -204,20 +242,61 @@ export default function DocumentOpen() {
       })
     return () => {
       cancelled = true
+      if (handedOffTimer) clearTimeout(handedOffTimer)
     }
   }, [target, attempt])
 
   const retry = useCallback(() => setAttempt((current) => current + 1), [])
+  const reopening = state.kind === 'handed_off' && state.reopening
 
   return (
     <PageShell title="Your document" tone="student" maxWidth="md">
       <Seo title="Opening your document" description="Opening your document." path="/student/documents/open" noindex />
       <div className="space-y-4" data-testid="document-open">
-        {state.kind === 'opening' && (
-          <p role="status" aria-live="polite" className="flex items-center gap-2 text-base sm:text-sm text-foreground">
-            <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            Opening your document…
-          </p>
+        {(state.kind === 'opening' || state.kind === 'handed_off') && (
+          <div className="space-y-3">
+            {/* One status line for both states, so the change is announced (fixall F2.7). */}
+            <p role="status" aria-live="polite" className="flex items-start gap-2 text-base sm:text-sm text-foreground">
+              {state.kind === 'opening' ? (
+                <>
+                  <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  Opening your document…
+                </>
+              ) : (
+                <>
+                  <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {DOCUMENT_HANDED_OFF_MESSAGE}
+                </>
+              )}
+            </p>
+            {state.kind === 'handed_off' && (
+              <>
+                <p className="text-base sm:text-sm text-muted-foreground">{DOCUMENT_HANDED_OFF_DETAIL}</p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {/* `aria-disabled` while reopening, so the pressed button keeps focus. */}
+                  <Button
+                    onClick={reopening ? undefined : retry}
+                    variant="secondary"
+                    className="min-h-touch gap-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                    {...(reopening ? { 'aria-disabled': true } : {})}
+                  >
+                    {reopening ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                        Opening your document…
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                        Open it again
+                      </>
+                    )}
+                  </Button>
+                  <BackToStatusLink />
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {state.kind === 'invalid' && (
