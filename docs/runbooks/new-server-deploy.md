@@ -7,7 +7,7 @@ GitHub settings, the environment file, the data, the first deploy and the checks
 single-host stack is not coming back (decision D14). The Deploy workflow
 (`.github/workflows/deploy.yml`) is disabled (`disabled_manually`) until a new server
 exists, and the GitHub `production` environment has no protection rules. Nothing deploys
-until step 6 of section 6 re-enables it.
+until step 6.5 below re-enables it.
 
 Every procedure here was rehearsed on 2026-11-29 on a development machine: the production
 compose file and Caddyfile, and images built exactly as the workflow builds them. Section 9
@@ -26,11 +26,8 @@ Placeholders stand for values the owner supplies. None of them belongs in the re
 
 - Ubuntu LTS on x86_64, at least 2 vCPU, 2 GB of memory and 2 GB of swap. The compose
   file's memory limits add up to about 1.9 GB (`deploy/docker-compose.prod.yml`).
-- Disk for two generations of images, because the deploy keeps the previous ones for its
-  rollback: on the rehearsal machine the backend image is about 1 GB and the frontend image
-  about 100 MB. Add the database, one dump in `/tmp` while a backup runs, and the container
-  logs. The deploy stops before pulling when the root file system is 85% full
-  (`deploy/disk_gate.sh`; `DISK_THRESHOLD`, clamped to 50-95).
+- 20 GB of disk or more. The deploy stops before pulling when the root file system is 85%
+  full (`deploy/disk_gate.sh`; `DISK_THRESHOLD`, clamped to 50-95).
 - Docker Engine with the Compose v2 plugin. The deploy uses `docker compose up -d --wait`
   when it exists.
 - A stable public address, because DNS points at it.
@@ -88,12 +85,12 @@ if deploys should wait for an approval.
 ## 4. The environment file
 
 Copy `deploy/.env.prod.example` to `~/mihas/.env`, fill in real values and run
-`chmod 600 ~/mihas/.env`. Never commit it, and never print a value from it. The table
-lists every name the stack reads:
+`chmod 600 ~/mihas/.env`. Never commit it, and never print a value from it. These are
+every name the stack reads:
 
 | Group | Names |
 |---|---|
-| The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` (`DATABASE_URL` and `REDIS_URL` come from the compose file, next row) |
+| The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` |
 | Built by the compose file; leave them out of `.env` | `DJANGO_SETTINGS_MODULE` (`config.settings.prod`), `DATABASE_URL` (from `POSTGRES_*`), `DB_SSL_REQUIRE`, `REDIS_URL`, `CELERY_BROKER_URL`, `APP_VERSION` |
 | Edge and images | `ADMIN_EMAIL` (the certificate account), `APP_HOST`, `API_HOST`, `JOBS_HOST`, `BACKEND_IMAGE`, `FRONTEND_IMAGE` (the deploy pins both to the commit's 12-character tag) |
 | Database container | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` |
@@ -331,10 +328,8 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
 - The browser reached the production host names through a host-resolver map.
 - MinIO stood in for R2 (with a private bucket), Mailpit for SMTP (over implicit TLS) and
   the harness Lenco adapter for the payment API and its widget.
-- The backend's error-tracker DSN was empty. The frontend build refuses to run without a
-  DSN, so it got a synthetic one on a reserved `.invalid` host.
-- Every container of the stack except Caddy ran on internal networks with no route off the
-  machine.
+- The error tracker's DSN was empty, and every backend container ran on internal networks
+  with no route off the machine.
 - No real data was used.
 
 **Fixed because of it:**
