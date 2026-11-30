@@ -491,7 +491,7 @@ beat). Run them in this order and do not skip one.
 | First run after beat starts | Task | What it does with the restored rows, after `outage_recovery` |
 |---|---|---|
 | 2 minutes, then every 2 | `process_pending_emails_task` | sends the queued email that is still `pending`, `processing` or `retrying`, up to 100 a run: the new server's mail held during the hold, and old-server mail younger than the stale-email days. Old mail `outage_recovery` marked not sent stays `failed` |
-| 10 minutes, then every 10 | `poll_pending_payments_task` | asks the provider about each payment pending for more than 24 hours, at most 5 a run, rotating through them, before it expires anything: successful becomes `successful`, failed becomes `failed`, an unreachable provider or a collection still pending leaves it `pending` (asked again after an hour), and only Lenco's own "no collection under this reference" answer (HTTP 404 with its documented JSON body) or a payment with no provider reference expires it. A 404 without that body counts as unreachable |
+| 10 minutes, then every 10 | `poll_pending_payments_task` | asks the provider about each payment pending for more than 24 hours, at most 5 a run, rotating through them, before it expires anything: successful becomes `successful`, failed becomes `failed`, an unreachable provider or a collection still pending leaves it `pending` (asked again after an hour), and only Lenco's own "no collection under this reference" answer (HTTP 404 with its documented JSON body) or a payment with no provider reference expires it. A 404 without that body counts as unreachable and logs a warning, which section 7 checks for |
 | 2 hours, then every 2 | `interview_auto_complete_task` | marks `completed` a `scheduled` interview whose time has passed, except those scheduled inside the recorded outage window |
 | 05:00 daily | `condition_expiry_task` | expires conditions the student owes whose deadline has passed: those `outage_recovery` moved are due again only after the grace days |
 | 06:00 daily | `draft_expiry_reminder_task` | expires drafts idle for 30 days, counting the idle time of a draft last active inside the outage from the first boot |
@@ -598,6 +598,22 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
 - Rate limits key on each client's own address only while `NUM_PROXIES` matches the proxies
   in front of the API: 1 with Caddy alone; with another proxy in front, 2, and that proxy's
   ranges in `TRUSTED_PROXY_CIDRS`.
+- **The provider's 404, after beat's first payment poll** (10 minutes after step 11 of
+  section 6, and again after a later poll if pending payments remain). The expiry sweep
+  expires a stale payment on a 404 only when the 404 carries Lenco's documented JSON body,
+  and counts any other 404 as the provider being unreachable. Such a 404 leaves a warning:
+
+  ```bash
+  docker compose -f docker-compose.prod.yml logs celery web | grep -F "without Lenco's own error body"   # no line
+  ```
+
+  A line means the provider answered 404 for a pending payment's reference without that
+  body. Investigate before anything else: check `LENCO_API_BASE_URL` (its API version
+  segment included) and ask Lenco what its status endpoint returns for a reference it does
+  not hold. Until that is resolved no stale payment expires: each one is asked about again
+  every hour, and a student whose payment stays pending is offered no new payment. Before
+  2026-11-30 such a payment expired after 24 hours. The warning reaches no error tracker,
+  which receives errors only, so this check is the only place it shows.
 - **Task 6.3, the journey once against production**, with the production variant of the
   journey spec: `apps/admissions/tests/harness-e2e/journey-gate/student-journey-production.spec.ts`
   and its own config, `apps/admissions/playwright.journey-production.config.ts`. It runs the
