@@ -76,9 +76,9 @@ const MAX_NAV_ITEMS = 4
 const ACTIVE_ITEM_TOKENS = 'bg-accent text-accent-foreground'
 
 /**
- * `NAV_ROW_CLASSES` and `NAV_ITEM_SIZE_CLASSES`: every item as wide as its whole
- * label, and every item on screen (platform-simplification task 22.5,
- * Requirement 21.2).
+ * `NAV_ROW_CLASSES` and `NAV_ITEM_SIZE_CLASSES`: one row, every item as wide as its
+ * whole label, and every item on screen (platform-simplification task 22.5,
+ * Requirement 21.2; fixall F2.2, findings W2-R2-1 and W2-R2-2).
  *
  * The bar was a flex row of `flex-1` items. `min-w-[44px]` replaced flexbox's own
  * minimum (the content's width), so every item got an equal share whatever its label
@@ -90,20 +90,80 @@ const ACTIVE_ITEM_TOKENS = 'bg-accent text-accent-foreground'
  * Each item starts from the same 44 px basis, grows by an equal share, never shrinks
  * below that basis and is never narrower than its label (`min-w-min`). So the items
  * keep equal widths while the labels fit, and a longer label takes the width it
- * needs from the others. When the labels add up to more than the bar, the row wraps
- * onto another line rather than pushing Logout or More past the right edge. Enlarged
- * text does that: with the root font at 150%, DejaVu Sans sets the student's four
- * items in 479 px. Labels stay whole and on one line (task 31.1 removed truncation).
+ * needs from the others. Labels stay whole and on one line (task 31.1 removed
+ * truncation).
  *
- * Enlarged text makes the bar taller than the 64 px `--mobile-bottom-nav-height`
- * token, and a wrapped bar more so. The bar therefore publishes its measured height
+ * When the labels add up to more than the bar, the bar keeps one row and moves the
+ * items that do not fit into More, last item first (priority-plus,
+ * `fitBottomNavItems`). Enlarged text does that: with the root font at 150%, DejaVu
+ * Sans sets the student's four items in 479 px. Task 22.5 wrapped the row instead,
+ * which at 200% text stacked the student's bar three rows high (371 px) and pushed
+ * the super admin's More menu above the top of short screens (decided 2026-11-30
+ * under the owner's full approval: priority-plus replaces the wrap). The widths come
+ * from an invisible copy of every item, so the decision never depends on what is
+ * shown, and it is redone whenever the bar or a copy changes size.
+ *
+ * The bar's own padding and gaps are pixels, not rems, so enlarged text widens the
+ * labels and icons without also widening the chrome around them; at the default text
+ * size they are the same 8, 4 and 8 px as before.
+ *
+ * Enlarged text still makes the bar taller than the 64 px
+ * `--mobile-bottom-nav-height` token. The bar therefore publishes its measured height
  * as `--bottom-nav-measured-height`, and `--bottom-nav-safe-offset` (`index.css`, the
  * bottom padding `PageShell` reserves) uses whichever is larger, so the end of every
  * page still scrolls clear of the bar.
  */
-const NAV_ROW_CLASSES = 'flex min-w-0 flex-wrap items-center gap-1 px-2 pt-2'
+const NAV_ROW_CLASSES = 'flex min-w-0 flex-nowrap items-center gap-[4px] px-[8px] pt-[8px]'
 const NAV_ITEM_SIZE_CLASSES = 'flex-[1_0_44px] min-w-min min-h-[44px]'
+const NAV_ITEM_PADDING_CLASSES = 'px-[4px] py-[8px]'
+/** The invisible copies the fit is measured on: the same box as an item, without growth. */
+const NAV_MEASURE_ITEM_CLASSES = 'flex flex-none flex-col items-center justify-center min-w-[44px] min-h-[44px]'
+const NAV_LABEL_CLASSES = 'mt-1 max-w-full whitespace-nowrap text-center text-xs font-semibold leading-tight'
 const NAV_MEASURED_HEIGHT_PROPERTY = '--bottom-nav-measured-height'
+/** The More menu's distance from the bar and from the top of the screen, in px. */
+const MENU_GAP_PX = 12
+const MENU_TOP_MARGIN_PX = 8
+
+/**
+ * How many items, in their order, the bar shows (priority-plus, fixall F2.2).
+ *
+ * `widths` are the items' natural widths and `moreWidth` the More button's, in px;
+ * `available` is the row's content width and `gap` the gap between two pieces. Every
+ * item is shown when all of them fit with no More button. Otherwise the bar shows the
+ * longest leading run that fits beside More, at most `limit` items (the count rule:
+ * four, or the caller's `maxPrimaryItems`), possibly none. A row that has not been
+ * laid out (`available` 0 or less: hidden at `md` and up, or no layout engine) keeps
+ * the count rule alone.
+ */
+export function fitBottomNavItems({
+  widths,
+  moreWidth,
+  available,
+  gap,
+  limit,
+}: {
+  widths: number[]
+  moreWidth: number
+  available: number
+  gap: number
+  limit: number
+}): number {
+  const total = widths.length
+  const cap = Math.max(0, Math.min(limit, total))
+  if (!(available > 0)) return cap
+  const rowWidth = (count: number, withMore: boolean) => {
+    let width = withMore ? moreWidth : 0
+    for (let index = 0; index < count; index += 1) width += widths[index] ?? 0
+    const pieces = count + (withMore ? 1 : 0)
+    return width + gap * Math.max(0, pieces - 1)
+  }
+  // Half a pixel of slack for sub-pixel layout.
+  const fits = (count: number, withMore: boolean) => rowWidth(count, withMore) <= available + 0.5
+  if (cap === total && fits(total, false)) return total
+  let count = cap
+  while (count > 0 && !fits(count, true)) count -= 1
+  return count
+}
 
 /** Route-to-import map for prefetching route chunks on hover/focus */
 const routeImports: Record<string, () => Promise<unknown>> = {
@@ -152,13 +212,11 @@ export const defaultPublicNavItems: BottomNavItem[] = [
 function BottomNavLink({
   item,
   isActive,
-  iconOnly = false,
   onNavigate,
   role,
 }: {
   item: BottomNavItem
   isActive: boolean
-  iconOnly?: boolean
   onNavigate?: () => void
   role?: string
 }) {
@@ -170,7 +228,7 @@ function BottomNavLink({
   const baseClassName = cn(
     'flex flex-col items-center justify-center',
     NAV_ITEM_SIZE_CLASSES,
-    'px-1 py-2',
+    NAV_ITEM_PADDING_CLASSES,
     'rounded-lg',
     'transition-colors duration-150',
     'touch-manipulation select-none',
@@ -196,6 +254,9 @@ function BottomNavLink({
     span is dropped, because an `aria-label` that matches the visible text is
     correct at every width and a conditional one is a second code path that can
     regress independently.
+
+    Since fixall F2.2 there is no icon-only mode at all: the visible label is shown
+    at every width, and an item that has no room moves into More instead.
   */
   const accessibleName = item.badge !== undefined && item.badge > 0
     ? `${item.label} (${item.badge > 99 ? '99+' : item.badge} updates)`
@@ -233,11 +294,9 @@ function BottomNavLink({
             </span>
           )}
         </div>
-        {!iconOnly && (
-          <span aria-hidden="true" className={cn('mt-1 max-w-full whitespace-nowrap text-center text-xs font-semibold leading-tight', isActive ? 'text-accent-foreground' : 'text-muted-foreground')}>
-            {item.label}
-          </span>
-        )}
+        <span aria-hidden="true" className={cn(NAV_LABEL_CLASSES, isActive ? 'text-accent-foreground' : 'text-muted-foreground')}>
+          {item.label}
+        </span>
       </button>
     )
   }
@@ -271,12 +330,27 @@ function BottomNavLink({
           </span>
         )}
       </div>
-      {!iconOnly && (
-        <span aria-hidden="true" className={cn('mt-1 max-w-full whitespace-nowrap text-center text-xs font-semibold leading-tight', isActive ? 'text-accent-foreground' : 'text-muted-foreground')}>
-          {item.label}
-        </span>
-      )}
+      <span aria-hidden="true" className={cn(NAV_LABEL_CLASSES, isActive ? 'text-accent-foreground' : 'text-muted-foreground')}>
+        {item.label}
+      </span>
     </Link>
+  )
+}
+
+/**
+ * The invisible copy of one item the fit is measured on (fixall F2.2): the same
+ * icon box, label classes and padding as `BottomNavLink`, without growth, so its
+ * width is the item's natural width. It is not a control and is hidden from
+ * assistive technology; `visibility: hidden` keeps it out of the rendered gate too.
+ */
+function BottomNavMeasureItem({ label }: { label: string }) {
+  // The label is generated content (`::before`), not a text node, so the copy adds no
+  // second "Messages" for find-in-page or a text query to match.
+  return (
+    <span className={cn(NAV_MEASURE_ITEM_CLASSES, NAV_ITEM_PADDING_CLASSES)} data-label={label}>
+      <span className="h-5 w-5" />
+      <span className={cn(NAV_LABEL_CLASSES, 'before:content-[attr(data-label)]')} data-label={label} />
+    </span>
   )
 }
 
@@ -292,14 +366,22 @@ export function BottomNavigation({
   const location = useLocation()
   const { insets } = useSafeArea()
   const [isMoreOpen, setIsMoreOpen] = React.useState(false)
-  const [viewportWidth, setViewportWidth] = React.useState(() => window.innerWidth)
   const moreButtonRef = React.useRef<HTMLButtonElement>(null)
   const navRef = React.useRef<HTMLElement>(null)
   const rowRef = React.useRef<HTMLDivElement>(null)
+  const measureRef = React.useRef<HTMLDivElement>(null)
 
   const navItems = items || (isAuthenticated ? defaultStudentNavItems : defaultPublicNavItems)
   const visibleItems = navItems.filter(item => !item.requiresAuth || isAuthenticated)
-  const isNarrowViewport = viewportWidth < 360
+
+  // The count rule (more than five items, or `overflowMode` past `maxPrimaryItems`,
+  // keeps at most four beside More) decides first; the priority-plus fit below can
+  // only show fewer (fixall F2.2).
+  const primaryItemLimit = Math.min(maxPrimaryItems, MAX_NAV_ITEMS)
+  const overflowsByCount = visibleItems.length > 5 || (overflowMode && visibleItems.length > primaryItemLimit)
+  const countLimit = overflowsByCount ? Math.min(4, primaryItemLimit) : visibleItems.length
+  const [fitCount, setFitCount] = React.useState(countLimit)
+  const itemsKey = visibleItems.map((item) => `${item.href}\u0000${item.label}`).join('\u0001')
 
   const isActiveRoute = customIsActiveRoute || ((href: string) => {
     if (href === '/') return location.pathname === '/'
@@ -307,44 +389,88 @@ export function BottomNavigation({
   })
 
   React.useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  React.useEffect(() => {
     setIsMoreOpen(false)
   }, [location.pathname])
 
-  // The bar's own height, from its top border to the end of the item rows (its
-  // bottom padding is added by `--bottom-nav-safe-offset`), published before paint
-  // and again whenever the rows change size. See `NAV_ROW_CLASSES`.
+  // One observer for the row and the copies, before paint and again whenever one of
+  // them changes size (a resize, a rotation, a larger text setting, a late font):
+  //
+  // * the bar's own height, from its top border to the end of the item row (its
+  //   bottom padding is added by `--bottom-nav-safe-offset`), is published for the
+  //   page padding; see `NAV_ROW_CLASSES`;
+  // * priority-plus (fixall F2.2): the leading items that fit beside More are shown,
+  //   measured on every item's invisible copy.
   React.useLayoutEffect(() => {
     const nav = navRef.current
     const row = rowRef.current
-    if (!nav || !row) return undefined
+    const measure = measureRef.current
+    if (!nav || !row || !measure) return undefined
     const root = document.documentElement
     const publish = () => {
       const height = row.getBoundingClientRect().bottom - nav.getBoundingClientRect().top
       if (height > 0) root.style.setProperty(NAV_MEASURED_HEIGHT_PROPERTY, `${Math.ceil(height)}px`)
       else root.style.removeProperty(NAV_MEASURED_HEIGHT_PROPERTY)
     }
-    publish()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish)
+    const fit = () => {
+      const style = getComputedStyle(row)
+      const available =
+        row.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)
+      const copies = Array.from(measure.children).map((child) => child.getBoundingClientRect().width)
+      const moreWidth = copies.pop() ?? 0
+      const next = fitBottomNavItems({
+        widths: copies,
+        moreWidth,
+        available,
+        gap: parseFloat(style.columnGap) || 0,
+        limit: countLimit,
+      })
+      setFitCount((current) => (current === next ? current : next))
+    }
+    const update = () => {
+      publish()
+      fit()
+    }
+    update()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     observer?.observe(row)
+    // The copies, not their zero-size container: a copy grows with its label.
+    for (const copy of Array.from(measure.children)) observer?.observe(copy)
     return () => {
       observer?.disconnect()
       root.style.removeProperty(NAV_MEASURED_HEIGHT_PROPERTY)
     }
-  }, [])
+  }, [countLimit, itemsKey])
+
+  // The open menu never runs above the screen: it may be as tall as the space between
+  // the top of the viewport and the bar, and scrolls inside itself beyond that
+  // (finding W2-R2-1: at 200% text the super admin's first row started above the
+  // viewport and could not be reached).
+  const [menuMaxHeight, setMenuMaxHeight] = React.useState<number | null>(null)
+  React.useLayoutEffect(() => {
+    if (!isMoreOpen) return undefined
+    const nav = navRef.current
+    if (!nav) return undefined
+    const update = () => {
+      const space = nav.getBoundingClientRect().top - MENU_GAP_PX - MENU_TOP_MARGIN_PX
+      setMenuMaxHeight(space > 0 ? Math.floor(space) : null)
+    }
+    update()
+    window.addEventListener('resize', update)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(nav)
+    return () => {
+      window.removeEventListener('resize', update)
+      observer?.disconnect()
+    }
+  }, [isMoreOpen])
 
   const isItemActive = (item: BottomNavItem) =>
     item.activeMatchPaths?.some(path => isActiveRoute(path)) ?? isActiveRoute(item.href)
 
-  const primaryItemLimit = Math.min(maxPrimaryItems, MAX_NAV_ITEMS)
-  const shouldOverflow = visibleItems.length > 5 || (overflowMode && visibleItems.length > primaryItemLimit)
-  const primaryItems = shouldOverflow ? visibleItems.slice(0, 4).slice(0, primaryItemLimit) : visibleItems
-  const overflowItems = shouldOverflow ? visibleItems.slice(primaryItems.length) : []
+  const shownCount = Math.min(fitCount, countLimit)
+  const primaryItems = visibleItems.slice(0, shownCount)
+  const overflowItems = visibleItems.slice(shownCount)
+  const shouldOverflow = overflowItems.length > 0
   const isMoreActive = overflowItems.some(isItemActive)
 
   return (
@@ -360,12 +486,35 @@ export function BottomNavigation({
       role="navigation"
       aria-label="Bottom navigation"
     >
+      {/*
+        The invisible copies the fit is measured on: every item in order, then More.
+        Zero height and `visibility: hidden`, so they take no room, cannot be focused
+        or hit, and are hidden from assistive technology.
+      */}
+      <div
+        ref={measureRef}
+        className="pointer-events-none invisible absolute left-0 top-0 flex h-0 w-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        {visibleItems.map((item) => (
+          <BottomNavMeasureItem key={item.href} label={item.label} />
+        ))}
+        <BottomNavMeasureItem label="More" />
+      </div>
+
       {isMoreOpen && shouldOverflow && (
         <>
           <div className="fixed inset-0 z-[-1]" onClick={() => setIsMoreOpen(false)} aria-hidden="true" />
+          {/*
+            The menu keeps to the space above the bar and scrolls inside itself
+            (fixall F2.2, W2-R2-1). Its items are the bar's own items, wrapping
+            onto as many rows as their whole labels need, so a label is never cut
+            and nothing runs past the screen's edge.
+          */}
           <div
             id="bottom-navigation-overflow"
-            className="absolute bottom-full left-3 right-3 mb-3 rounded-lg border border-border/60 bg-background px-3 pb-3 pt-3 shadow-lg"
+            className="absolute bottom-full left-[12px] right-[12px] mb-[12px] overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-background p-[12px] shadow-lg"
+            style={menuMaxHeight ? { maxHeight: `${menuMaxHeight}px` } : undefined}
             role="menu"
             aria-label="More navigation items"
             onKeyDown={(e) => {
@@ -376,13 +525,12 @@ export function BottomNavigation({
             }}
           >
             <div className="mx-auto mb-2 h-1 w-12 rounded-full bg-muted" aria-hidden="true" />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-wrap gap-[8px]">
               {overflowItems.map((item) => (
                 <BottomNavLink
                   key={item.href}
                   item={item}
                   isActive={isItemActive(item)}
-                  iconOnly={false}
                   onNavigate={() => setIsMoreOpen(false)}
                   role="menuitem"
                 />
@@ -394,7 +542,7 @@ export function BottomNavigation({
 
       <div ref={rowRef} className={NAV_ROW_CLASSES}>
         {primaryItems.map((item) => (
-          <BottomNavLink key={item.href} item={item} isActive={isItemActive(item)} iconOnly={isNarrowViewport} />
+          <BottomNavLink key={item.href} item={item} isActive={isItemActive(item)} />
         ))}
         {shouldOverflow && (
           <button
@@ -404,7 +552,7 @@ export function BottomNavigation({
             className={cn(
               'flex flex-col items-center justify-center rounded-lg',
               NAV_ITEM_SIZE_CLASSES,
-              'px-1 py-2',
+              NAV_ITEM_PADDING_CLASSES,
               'touch-manipulation select-none [-webkit-tap-highlight-color:transparent]',
               'transition-colors duration-150',
               // Same token pair and reason as `BottomNavLink` above (GATE-13.3-12).
@@ -417,11 +565,9 @@ export function BottomNavigation({
             aria-label="More navigation items"
           >
             <MoreHorizontal className={cn('h-5 w-5', isMoreActive || isMoreOpen ? 'text-accent-foreground' : 'text-muted-foreground')} aria-hidden="true" />
-            {!isNarrowViewport && (
-              <span aria-hidden="true" className={cn('mt-1 max-w-full whitespace-nowrap text-center text-xs font-semibold leading-tight', isMoreActive || isMoreOpen ? 'text-accent-foreground' : 'text-muted-foreground')}>
-                More
-              </span>
-            )}
+            <span aria-hidden="true" className={cn(NAV_LABEL_CLASSES, isMoreActive || isMoreOpen ? 'text-accent-foreground' : 'text-muted-foreground')}>
+              More
+            </span>
           </button>
         )}
       </div>

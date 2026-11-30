@@ -7,6 +7,7 @@ import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import {
   BottomNavigation,
+  fitBottomNavItems,
   type BottomNavItem,
 } from '@/components/ui/BottomNavigation'
 import {
@@ -65,12 +66,21 @@ describe('BottomNavigation mobile overflow', () => {
     document.body.innerHTML = ''
   })
 
-  it('matches snapshot at 320px and uses icon-only primary tabs', () => {
+  /**
+   * fixall F2.2 (decided 2026-11-30 under the owner's full approval): there is no
+   * icon-only mode below 360 px any more. Old assertion: at 320 px the labels are
+   * dropped (`textContent` does not contain "Dashboard"). New assertion: the labels
+   * show at every width, and an item that has no room moves into More instead
+   * (priority-plus), so a label is never the thing that gives way.
+   */
+  it('matches snapshot at 320px and shows the labels (no icon-only mode)', () => {
     const { container, unmount } = renderNav(320)
     expect(container.innerHTML).toMatchSnapshot()
-    expect(container.textContent).not.toContain('Dashboard')
+    const row = container.querySelector('nav > div:last-child')
+    expect(row?.textContent).toContain('Dashboard')
     const moreButton = container.querySelector('button[aria-label="More navigation items"]')
     expect(moreButton).not.toBeNull()
+    expect(moreButton?.textContent?.trim()).toBe('More')
     unmount()
   })
 
@@ -151,16 +161,24 @@ describe('BottomNavigation mobile overflow', () => {
    * content minimum, so every slot was an equal share and a longer label spilled out
    * of it: the CI browser's DejaVu Sans measured "My application" at 99 px in an 83 px
    * slot. Each item now grows from a common 44 px basis, never shrinks below it and is
-   * never narrower than its label, and the row wraps when the labels add up to more
-   * than the bar, as they do at 150% text. jsdom cannot measure layout, so this pins
-   * the classes; the rendered design gate measures the result at 390 px, and
-   * `harness-e2e/required/bottom-navigation-text-scale.spec.ts` at 150% and 200% text.
+   * never narrower than its label.
+   *
+   * fixall F2.2 (decided 2026-11-30 under the owner's full approval): when the labels
+   * add up to more than the bar, as they do at 150% text, the bar keeps one row and
+   * moves the items that do not fit into More (priority-plus). Old assertion: the row
+   * has `flex-wrap`. New assertion: the row has `flex-nowrap` and never `flex-wrap`,
+   * because task 22.5's wrap stacked the student's bar three rows high at 200% text
+   * (findings W2-R2-1, W2-R2-2). jsdom cannot measure layout, so this pins the
+   * classes; the fit itself is `fitBottomNavItems` (below), and
+   * `harness-e2e/required/bottom-navigation-text-scale.spec.ts` measures the result at
+   * 100%, 150% and 200% text on five phone sizes.
    */
-  it('sizes each item to its whole label and wraps the row instead of overflowing it', () => {
+  it('keeps one row and sizes each item to its whole label', () => {
     const { container, unmount } = renderNav(390)
     const row = container.querySelector('nav > div:last-child')
     const rowClasses = (row?.getAttribute('class') ?? '').split(/\s+/)
-    expect(rowClasses).toEqual(expect.arrayContaining(['flex', 'flex-wrap']))
+    expect(rowClasses).toEqual(expect.arrayContaining(['flex', 'flex-nowrap']))
+    expect(rowClasses).not.toContain('flex-wrap')
     expect(rowClasses).not.toContain('grid')
     const items = Array.from(row?.children ?? [])
     expect(items.length, 'four primary items and More').toBe(5)
@@ -288,6 +306,171 @@ describe('BottomNavigation mobile overflow', () => {
     expect(menu?.textContent).toContain('Notifications')
     expect(menu?.textContent).toContain('Profile & Settings')
     expect(menu?.textContent).toContain('Logout')
+    unmount()
+  })
+})
+
+/**
+ * fixall F2.2, findings W2-R2-1 and W2-R2-2 (decided 2026-11-30 under the owner's
+ * full approval): priority-plus. The bar keeps one row, shows the leading items that
+ * fit and moves the rest into More; the More menu keeps to the space above the bar
+ * and scrolls inside itself.
+ */
+describe('BottomNavigation priority-plus (fixall F2.2)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  describe('fitBottomNavItems', () => {
+    const widths = [107, 71, 65, 56]
+
+    it('shows every item when they all fit without More', () => {
+      // 107 + 71 + 65 + 56 + 3 gaps of 4 = 311
+      expect(fitBottomNavItems({ widths, moreWidth: 44, available: 311, gap: 4, limit: 4 })).toBe(4)
+    })
+
+    it('moves the last items into More when the row is too narrow', () => {
+      // 311 does not fit in 304; 107 + 71 + 65 + More 44 + 3 gaps = 299 does.
+      expect(fitBottomNavItems({ widths, moreWidth: 44, available: 304, gap: 4, limit: 4 })).toBe(3)
+      // Only the first item beside More: 107 + 4 + 78 = 189 <= 200 < 107 + 71 + 78 + 8.
+      expect(fitBottomNavItems({ widths, moreWidth: 78, available: 200, gap: 4, limit: 4 })).toBe(1)
+    })
+
+    it('shows only More when not even one item fits beside it', () => {
+      expect(fitBottomNavItems({ widths: [214, 134], moreWidth: 78, available: 280, gap: 8, limit: 4 })).toBe(0)
+    })
+
+    it('never shows more than the count rule allows, even with room to spare', () => {
+      const seven = [60, 60, 60, 60, 60, 60, 60]
+      expect(fitBottomNavItems({ widths: seven, moreWidth: 44, available: 2000, gap: 4, limit: 4 })).toBe(4)
+    })
+
+    it('keeps the count rule while the row has not been laid out', () => {
+      expect(fitBottomNavItems({ widths, moreWidth: 44, available: 0, gap: 4, limit: 4 })).toBe(4)
+      expect(fitBottomNavItems({ widths: [60, 60, 60, 60, 60, 60], moreWidth: 44, available: 0, gap: 4, limit: 4 })).toBe(4)
+    })
+  })
+
+  const studentItems: BottomNavItem[] = [
+    { href: '/student/dashboard', label: 'My application', icon: LayoutDashboard },
+    { href: '/student/communications', label: 'Messages', icon: Bell },
+    { href: '/student/settings', label: 'Account', icon: Settings },
+    { href: '/auth/signin', label: 'Logout', icon: LogOut, onClick: () => undefined, activeMatchPaths: [] },
+  ]
+
+  function renderLaidOut({
+    rowWidth,
+    copyWidths,
+    navTop = 700,
+  }: {
+    rowWidth: number
+    copyWidths: Record<string, number>
+    navTop?: number
+  }) {
+    const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.parentElement?.tagName === 'NAV' && this.getAttribute('aria-hidden') !== 'true' ? rowWidth : 0
+    })
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const box = (top: number, width: number, height: number) =>
+        ({ top, bottom: top + height, left: 0, right: width, width, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+      if (this.tagName === 'NAV') return box(navTop, 390, 80)
+      const label = this.getAttribute('data-label') ?? ''
+      if (this.parentElement?.getAttribute('aria-hidden') === 'true' && label in copyWidths) {
+        return box(0, copyWidths[label], 64)
+      }
+      return box(0, 0, 0)
+    })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={['/student/dashboard']}>
+          <BottomNavigation items={studentItems} isAuthenticated overflowMode />
+        </MemoryRouter>,
+      )
+    })
+    return {
+      container,
+      unmount() {
+        act(() => root.unmount())
+        container.remove()
+        clientWidth.mockRestore()
+        rect.mockRestore()
+      },
+    }
+  }
+
+  const copyWidths = { 'My application': 107, Messages: 71, Account: 65, Logout: 56, More: 44 }
+
+  it('renders an invisible, aria-hidden, textless copy of every item and of More to measure', () => {
+    const { container, unmount } = renderLaidOut({ rowWidth: 390, copyWidths })
+    const nav = container.querySelector('nav')!
+    const measure = nav.firstElementChild as HTMLElement
+    expect(measure.getAttribute('aria-hidden')).toBe('true')
+    expect(measure.className).toContain('invisible')
+    expect(Array.from(measure.children).map((copy) => copy.getAttribute('data-label'))).toEqual([
+      'My application',
+      'Messages',
+      'Account',
+      'Logout',
+      'More',
+    ])
+    expect(measure.querySelectorAll('a, button, [tabindex]')).toHaveLength(0)
+    // The labels are generated content, not text: no second "Messages" to match.
+    expect(measure.textContent).toBe('')
+    // The bar itself is still the nav's last child, one row of controls.
+    expect(nav.lastElementChild?.getAttribute('class')).toContain('flex-nowrap')
+    unmount()
+  })
+
+  it('shows all four student items when they fit, with no More', () => {
+    const { container, unmount } = renderLaidOut({ rowWidth: 390, copyWidths })
+    const row = container.querySelector('nav > div:last-child')!
+    expect(Array.from(row.children).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'My application',
+      'Messages',
+      'Account',
+      'Logout',
+    ])
+    unmount()
+  })
+
+  it('moves the items that do not fit into More, last first, and keeps every destination reachable', () => {
+    // jsdom has no stylesheet, so the row's padding and gap read as 0: the four items
+    // need 299 px and do not fit in 295, three beside More need 287 and do.
+    const { container, unmount } = renderLaidOut({ rowWidth: 295, copyWidths })
+    const row = container.querySelector('nav > div:last-child')!
+    expect(Array.from(row.children).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'My application',
+      'Messages',
+      'Account',
+      'More navigation items',
+    ])
+    const more = row.querySelector<HTMLButtonElement>('button[aria-label="More navigation items"]')!
+    act(() => more.click())
+    const menu = container.querySelector('#bottom-navigation-overflow')!
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Logout',
+    ])
+    unmount()
+  })
+
+  it('keeps the open menu inside the space above the bar, scrolling inside itself', () => {
+    const { container, unmount } = renderLaidOut({ rowWidth: 200, copyWidths: { ...copyWidths, More: 78 }, navTop: 300 })
+    const more = container.querySelector<HTMLButtonElement>('button[aria-label="More navigation items"]')!
+    act(() => more.click())
+    const menu = container.querySelector<HTMLElement>('#bottom-navigation-overflow')!
+    // 300 px above the bar, less the 12 px gap and an 8 px top margin.
+    expect(menu.style.maxHeight).toBe('280px')
+    expect(menu.className).toContain('overflow-y-auto')
+    expect(menu.className).toContain('bottom-full')
+    // Its items wrap onto as many rows as their whole labels need.
+    expect(menu.querySelector('div.flex-wrap')).not.toBeNull()
     unmount()
   })
 })

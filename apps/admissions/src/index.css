@@ -173,8 +173,8 @@
   --safe-area-inset-left: env(safe-area-inset-left, 0);
   --safe-area-inset-right: env(safe-area-inset-right, 0);
   /* BottomNavigation publishes --bottom-nav-measured-height. It exceeds the 64 px token
-     only when enlarged text makes the bar taller, or wraps its items onto another
-     row (task 22.5). */
+     only when enlarged text makes the bar taller (task 22.5; since fixall F2.2 the bar
+     is always one row and moves what does not fit into More). */
   --bottom-nav-safe-offset: calc(max(var(--mobile-bottom-nav-height), var(--bottom-nav-measured-height, 0px)) + max(0.5rem, var(--safe-area-inset-bottom)));
   
   /* Mobile-specific adjustments */
