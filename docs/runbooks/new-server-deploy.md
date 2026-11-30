@@ -106,7 +106,7 @@ lists every name the stack reads:
 
 | Group | Names |
 |---|---|
-| The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` (`DATABASE_URL` and `REDIS_URL` come from the compose file, next row) |
+| The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` (`DATABASE_URL` and `REDIS_URL` come from the compose file, next row). `AUDIT_LOG_ENCRYPTION_KEY` must be a Fernet key, which no other string of the same length is: generate it with `python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())'`. The server starts with any non-empty value, but with one that is not a Fernet key it logs `Invalid AUDIT_LOG_ENCRYPTION_KEY configuration` on every audited request and stores no encrypted network context (rehearsal, section 9) |
 | Set by the compose file for `web`, `celery` and `beat` | `DJANGO_SETTINGS_MODULE` (`config.settings.prod`), `DATABASE_URL` (from `POSTGRES_*`), `DB_SSL_REQUIRE`, `REDIS_URL`, `CELERY_BROKER_URL`, `APP_VERSION`. The compose file's value wins over a line in `.env`, so the template's `DJANGO_SETTINGS_MODULE` line changes nothing. `APP_VERSION` works the other way: compose reads it from `.env` (`${APP_VERSION:-dev}`), and the deploy writes the commit's tag there on every run |
 | Edge and images | `ADMIN_EMAIL` (the certificate account), `APP_HOST`, `API_HOST`, `JOBS_HOST` (the Caddyfile's three sites and the CSP's API origin, section 2), `BACKEND_IMAGE`, `FRONTEND_IMAGE` (the deploy pins both to the commit's 12-character tag) |
 | Database container | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` |
@@ -389,8 +389,9 @@ beat). Run them in this order and do not skip one.
 
    ```bash
    cd ~/mihas
-   docker compose -f docker-compose.prod.yml ps -a --format '{{.Service}} {{.State}}'   # no beat line
-   docker ps -a --filter name=beat --format '{{.Names}}'                                 # prints nothing
+   docker compose -f docker-compose.prod.yml ps -a --format '{{.Service}} {{.State}}'                 # no beat line
+   # with the profile named, compose also lists a beat container the profile hides: still no beat line
+   docker compose -f docker-compose.prod.yml --profile beat ps -a --format '{{.Service}} {{.State}}'
    docker compose -f docker-compose.prod.yml exec -T web python manage.py shell -c \
      "from django.conf import settings; print('OUTBOUND_EMAIL_HOLD', settings.OUTBOUND_EMAIL_HOLD)"   # True
    ```
