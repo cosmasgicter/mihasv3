@@ -125,7 +125,9 @@
 /* Root variables for consistent layouts and type scale */
 :root{
   --max-content-width: 1200px;
-  --content-padding: 1rem;
+  /* Pixels, the 16 px it is at the default text size (fixall F2.4): a rem doubled
+     with a 200% text setting. Tablet and desktop values: design-tokens.css. */
+  --content-padding: 16px;
   --type-base: 16px;
   --motion-fast: 150ms;
   --motion-normal: 200ms;

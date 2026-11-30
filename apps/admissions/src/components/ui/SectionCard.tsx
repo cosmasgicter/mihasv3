@@ -12,10 +12,13 @@ const headerVariantStyles: Record<HeaderVariant, string> = {
   plain: 'bg-transparent'
 }
 
+// Below `sm` the side padding is 16 px for every scale (fixall F2.4, finding
+// W2-R1-6): as rems it doubled with a 200% text setting, and `md` and `lg` (24 and
+// 32 px) left a phone's primary actions too little width to wrap their labels.
 const paddingScale: Record<PaddingScale, string> = {
-  sm: 'px-4 py-4 sm:px-5 sm:py-5',
-  md: 'px-6 py-6',
-  lg: 'px-8 py-8'
+  sm: 'px-[16px] py-4 sm:px-5 sm:py-5',
+  md: 'px-[16px] py-6 sm:px-6',
+  lg: 'px-[16px] py-8 sm:px-8'
 }
 
 export interface SectionCardProps extends Omit<React.HTMLAttributes<HTMLElement>, 'title'> {

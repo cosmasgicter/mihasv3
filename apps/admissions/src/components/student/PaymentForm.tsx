@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckCircle, CreditCard, RefreshCw, Smartphone, Phone, Check, Loader2, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
 import { animateClasses } from '@/lib/animations'
 import { useApplicationPaymentAction } from '@/hooks/useApplicationPaymentAction'
 import { normalizePaymentStatusValue } from '@/hooks/usePaymentStatus'
@@ -617,7 +618,7 @@ const isPaymentFailed = paymentStatus === 'failed'|| polledStatus === 'failed'/*
 
       {/* Mobile Money Form */}
       {paymentMethod === 'mobile-money' && (
-        <div className="space-y-4 rounded-lg bg-card/50 p-5">
+        <div className="space-y-4 rounded-lg bg-card/50 px-[12px] py-5 sm:p-5">
           <div className="flex flex-wrap items-center gap-2" aria-label="Supported mobile money networks">
             <span data-text-role="caption" className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-sm sm:text-xs font-semibold text-red-700">
               Airtel Money
@@ -667,7 +668,7 @@ const isPaymentFailed = paymentStatus === 'failed'|| polledStatus === 'failed'/*
             onClick={handleMomoPayment}
             data-testid="pay-momo-button"
           >
-            {momoLoading ? 'Sending payment request…' : `Pay ${chargedAmountLabel}`}
+            <span className={WRAPPING_ACTION_LABEL_CLASSES}>{momoLoading ? 'Sending payment request…' : `Pay ${chargedAmountLabel}`}</span>
           </Button>
 
           <p className="text-center text-base sm:text-sm text-muted-foreground">
@@ -678,7 +679,7 @@ const isPaymentFailed = paymentStatus === 'failed'|| polledStatus === 'failed'/*
 
       {/* Card Payment */}
       {paymentMethod === 'card' && (
-        <div className="space-y-4 rounded-lg bg-card/50 p-5">
+        <div className="space-y-4 rounded-lg bg-card/50 px-[12px] py-5 sm:p-5">
           {!isScriptLoaded && !widgetLoading && (
             <div className="rounded-lg border border-warning/30 bg-warning/5 p-4 text-base sm:text-sm">
               <p className="text-muted-foreground">{widgetLoadError || 'The card payment module is loading…'}</p>
@@ -700,7 +701,7 @@ const isPaymentFailed = paymentStatus === 'failed'|| polledStatus === 'failed'/*
             onClick={handleCardPayment}
             data-testid="pay-card-button"
           >
-            {cardPaymentStatus === 'initiating' ? 'Preparing…' : `Pay ${chargedAmountLabel} by card`}
+            <span className={WRAPPING_ACTION_LABEL_CLASSES}>{cardPaymentStatus === 'initiating' ? 'Preparing…' : `Pay ${chargedAmountLabel} by card`}</span>
           </Button>
 
           <p className="text-center text-base sm:text-sm text-muted-foreground">

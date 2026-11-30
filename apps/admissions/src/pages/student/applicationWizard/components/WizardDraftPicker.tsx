@@ -39,6 +39,8 @@ import { useState } from 'react'
 import { Clock, FilePlus2, Pencil, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
+import { cn } from '@/lib/utils'
 import { ErrorDisplay } from '@/components/ui/ErrorDisplay'
 import { ConfirmAlertDialog } from '@/components/ui/alert-dialog'
 import { useConfirmDialog } from '@/hooks/useConfirmDialog'
@@ -253,11 +255,11 @@ export function WizardDraftPicker({
       <Button
         type="button"
         variant={visible.length === 0 ? 'primary' : 'outline'}
-        className="min-h-touch w-full sm:w-auto"
+        className={cn('min-h-touch w-full sm:w-auto', WRAPPING_ACTION_CLASSES)}
         onClick={onStartNew}
       >
         <FilePlus2 className="h-4 w-4 mr-2" aria-hidden="true" />
-        Start a new application
+        <span className={WRAPPING_ACTION_LABEL_CLASSES}>Start a new application</span>
       </Button>
       <p className="text-base sm:text-sm text-muted-foreground">
         A new application does not restore or change any saved draft. Drafts with payment activity

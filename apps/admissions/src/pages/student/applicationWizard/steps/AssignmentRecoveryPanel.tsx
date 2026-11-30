@@ -1,6 +1,8 @@
 import { AlertTriangle, ArrowLeft, BellRing, Check, Mail, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
+import { cn } from '@/lib/utils'
 
 import type {
   AssignmentRecoveryActionKey,
@@ -51,10 +53,10 @@ const AssignmentRecoveryPanel = ({
             variant="primary"
             size="md"
             onClick={onChangeIntake}
-            className="w-full justify-start sm:w-auto"
+            className={cn('w-full justify-start sm:w-auto', WRAPPING_ACTION_CLASSES)}
           >
             <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
-            Choose another intake
+            <span className={WRAPPING_ACTION_LABEL_CLASSES}>Choose another intake</span>
           </Button>
         )
       case 'interest-list':

@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import type { Application } from '@/types/database'
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
 import { DocumentButtons } from '@/components/student/DocumentButtons'
-import { formatDate, getStatusColor } from '@/lib/utils'
+import { cn, formatDate, getStatusColor } from '@/lib/utils'
 import { ArrowRight, Clock, CheckCircle, XCircle, Calendar, ListOrdered, ShieldCheck, AlertTriangle, Video } from 'lucide-react'
 import { staggerChild, animateClasses } from '@/lib/animations'
 import { enrollmentReadinessOf, formatEnrollmentCountdown } from '@/lib/enrollmentReadiness'
@@ -139,7 +140,8 @@ export const ApplicationListItem = React.memo<ApplicationListItemProps>(function
       needs breathing space inside the divider.
     */
     <div
-      className={`px-4 py-4 sm:px-6 sm:py-5 ${animateClasses.slideUp}`}
+      // Side padding in pixels below `sm`, the 16 px it is at the default text size (fixall F2.4).
+      className={`px-[16px] py-4 sm:px-6 sm:py-5 ${animateClasses.slideUp}`}
       style={staggerChild(index, 50)}
     >
       <div className="space-y-3">
@@ -178,7 +180,7 @@ export const ApplicationListItem = React.memo<ApplicationListItemProps>(function
         {nextAction && (
           <div
             data-testid="application-row-next-action"
-            className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-[12px] py-3 sm:flex-row sm:items-center sm:justify-between sm:px-3"
           >
             <div className="min-w-0">
               <p className="text-base sm:text-sm font-semibold uppercase tracking-wide text-muted-foreground">Next action</p>
@@ -188,9 +190,9 @@ export const ApplicationListItem = React.memo<ApplicationListItemProps>(function
               )}
             </div>
             {nextAction.href && (
-              <Button asChild variant="primary" size="sm" className="min-h-touch w-full sm:w-auto">
+              <Button asChild variant="primary" size="sm" className={cn('min-h-touch w-full sm:w-auto', WRAPPING_ACTION_CLASSES)}>
                 <Link to={nextAction.href} data-testid="application-row-next-action-link">
-                  {nextAction.label}
+                  <span className={WRAPPING_ACTION_LABEL_CLASSES}>{nextAction.label}</span>
                   <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                 </Link>
               </Button>

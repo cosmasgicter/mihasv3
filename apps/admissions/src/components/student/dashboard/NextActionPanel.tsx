@@ -20,6 +20,8 @@ import { Link } from 'react-router-dom'
 import { AlertCircle, ArrowRight, CheckCircle2, Clock, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
+import { cn } from '@/lib/utils'
 import { formatApplicationStatus } from '@/types/applicationStatus'
 import type { StudentNextAction } from '@/lib/studentNextAction'
 
@@ -51,6 +53,15 @@ export interface NextActionPanelProps {
   selfHref?: string | null
 }
 
+/**
+ * The primary action's classes (fixall F2.4): the `lg` size's padding (16 px on a
+ * phone, `px-6` from `sm`), a 16 px label, and a label that wraps with its arrow
+ * after it (`wrappingAction.ts`). At 200% text on a 320 px phone "Upload your NRC or
+ * passport" needed 190 px in a 174 px button (W2-R1-6).
+ */
+const PRIMARY_ACTION_CLASSES = cn('min-h-touch-lg text-base font-semibold shadow-sm', WRAPPING_ACTION_CLASSES)
+const PRIMARY_ACTION_LABEL_CLASSES = WRAPPING_ACTION_LABEL_CLASSES
+
 export function NextActionPanel({
   nextAction,
   isLoading = false,
@@ -69,7 +80,7 @@ export function NextActionPanel({
     <section
       aria-labelledby="student-next-action-heading"
       data-testid="student-next-action"
-      className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-6"
+      className="rounded-lg border border-border bg-card px-[16px] py-5 shadow-sm sm:p-6"
     >
       {/*
         `flex-wrap` and `break-words` are the R16.8 reflow fix, found by running
@@ -166,10 +177,10 @@ export function NextActionPanel({
             asChild
             variant="primary"
             size="lg"
-            className="min-h-touch-lg px-6 text-base font-semibold shadow-sm"
+            className={PRIMARY_ACTION_CLASSES}
           >
             <Link to={nextAction.href} data-testid="next-action-primary">
-              {nextAction.label}
+              <span className={PRIMARY_ACTION_LABEL_CLASSES}>{nextAction.label}</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>
@@ -183,21 +194,21 @@ export function NextActionPanel({
             size="lg"
             onClick={onRetry}
             disabled={!onRetry}
-            className="min-h-touch-lg px-6 text-base font-semibold shadow-sm"
+            className={PRIMARY_ACTION_CLASSES}
             data-testid="next-action-primary"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            {nextAction.label}
+            <span className={PRIMARY_ACTION_LABEL_CLASSES}>{nextAction.label}</span>
           </Button>
         ) : applicationCount === 0 ? (
           <Button
             asChild
             variant="primary"
             size="lg"
-            className="min-h-touch-lg px-6 text-base font-semibold shadow-sm"
+            className={PRIMARY_ACTION_CLASSES}
           >
             <Link to={startApplicationHref} data-testid="next-action-primary">
-              Start an application
+              <span className={PRIMARY_ACTION_LABEL_CLASSES}>Start an application</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>

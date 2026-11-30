@@ -45,6 +45,7 @@ import { useId } from 'react'
 import { ArrowLeft, ArrowRight, HardDrive, RefreshCw, Save, Send, WifiOff } from 'lucide-react'
 
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
 import { AutoSaveIndicator } from '@/components/ui/AutoSaveIndicator'
 import { cn } from '@/lib/utils'
 import type { WizardDraftSaveStatus } from '@/lib/wizardDraftController'
@@ -117,7 +118,10 @@ export function WizardActionBar({
     <div
       data-testid="wizard-action-bar"
       className={cn(
-        'z-30 -mx-4 border-t border-border bg-card px-4 pt-3',
+        // On a phone the bar bleeds to the edges of the wizard's Container, so its
+        // margin and padding are the Container's own `--content-padding` (16 px, in
+        // pixels since fixall F2.4; a rem here would bleed past it at enlarged text).
+        'z-30 -mx-[var(--content-padding)] border-t border-border bg-card px-[var(--content-padding)] pt-3',
         'pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]',
         keyboardOpen ? 'relative' : 'sticky bottom-0',
         'sm:mx-0 sm:rounded-lg sm:border sm:px-4 sm:py-4',
@@ -260,14 +264,14 @@ export function WizardActionBar({
               variant="success"
               loading={loading}
               disabled={loading || submitDisabled}
-              className="min-h-touch max-w-full whitespace-normal text-left"
+              className={cn('min-h-touch max-w-full whitespace-normal text-left', WRAPPING_ACTION_CLASSES)}
             >
               {loading ? (
                 'Submitting…'
               ) : (
                 <>
                   <Send className="h-4 w-4 mr-2" aria-hidden="true" />
-                  Submit application
+                  <span className={WRAPPING_ACTION_LABEL_CLASSES}>Submit application</span>
                 </>
               )}
             </Button>
@@ -278,14 +282,14 @@ export function WizardActionBar({
               onClick={onNext}
               loading={loading}
               disabled={loading || nextDisabled}
-              className="min-h-touch max-w-full whitespace-normal text-left"
+              className={cn('min-h-touch max-w-full whitespace-normal text-left', WRAPPING_ACTION_CLASSES)}
               aria-describedby={nextStepTitle ? nextTargetId : undefined}
             >
               {loading ? (
                 nextLabel
               ) : (
                 <>
-                  <span>{nextLabel}</span>
+                  <span className={WRAPPING_ACTION_LABEL_CLASSES}>{nextLabel}</span>
                   <ArrowRight className="h-4 w-4 ml-2" aria-hidden="true" />
                 </>
               )}

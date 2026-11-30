@@ -2,6 +2,8 @@ import { CheckCircle, Download, Mail, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { Button } from '@/components/ui/Button'
+import { WRAPPING_ACTION_CLASSES, WRAPPING_ACTION_LABEL_CLASSES } from '@/components/ui/wrappingAction'
+import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { TrackingLinkAction } from '@/components/student/TrackingLinkAction'
@@ -181,9 +183,9 @@ const SubmissionSuccess = ({
 
         {/* Slip actions */}
         <div className="flex flex-col gap-2 mb-6 sm:flex-row">
-          <Button onClick={onDownload} loading={slipLoading} className="flex-1 min-h-[48px] touch-manipulation bg-success hover:bg-success/90">
-            <Download className="h-4 w-4 mr-2" />
-            Download slip
+          <Button onClick={onDownload} loading={slipLoading} className={cn('flex-1 min-h-[48px] touch-manipulation bg-success hover:bg-success/90', WRAPPING_ACTION_CLASSES)}>
+            <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+            <span className={WRAPPING_ACTION_LABEL_CLASSES}>Download slip</span>
           </Button>
           <Button variant="outline" onClick={onEmail} loading={emailLoading} className="flex-1 min-h-[48px] touch-manipulation">
             <Mail className="h-4 w-4 mr-2" />

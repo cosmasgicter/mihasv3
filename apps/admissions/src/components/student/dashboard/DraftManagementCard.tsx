@@ -137,7 +137,8 @@ export function DraftManagementCard({
                 </p>
               )}
             </div>
-            <div className="flex flex-shrink-0 items-center gap-2">
+            {/* The commands wrap onto a second line rather than overflow at enlarged text (fixall F2.4). */}
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-shrink-0">
               <Button asChild variant="primary" size="sm" className="min-h-touch">
                 <Link to={studentApplicationResumePath(draft.id)}>Continue</Link>
               </Button>
