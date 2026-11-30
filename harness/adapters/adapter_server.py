@@ -317,11 +317,15 @@ class Handler(BaseHTTPRequestHandler):
             if rule.get("final") == "not_found":
                 # Steered with POST /__/payment-rule {"final": "not_found"}: the
                 # provider holds no collection under this reference, so the status
-                # call answers 404. The platform's expiry sweep expires a payment only
-                # on this answer (fixall F1.3). Nothing is left to settle here.
+                # call answers 404 with Lenco's documented body (the 404 example of
+                # GET /collections/status/{reference} in Lenco's v2.0 OpenAPI
+                # definition) and a JSON content type. The platform's expiry sweep
+                # expires a payment only on that exact answer; any other 404, such as
+                # this adapter's unknown-route reply below, leaves it pending
+                # (fixall F1.3, F1-R1-6). Nothing is left to settle here.
                 rule["settled"] = True
                 _record_event("payment.status.not_found", {"reference": reference})
-                return self._send(404, {"status": False, "message": "Collection not found", "data": None})
+                return self._send(404, {"status": False, "message": "Payment details was not found", "data": None})
 
             rule["polls"] = rule.get("polls", 0) + 1
             if rule["polls"] <= rule.get("pending_polls", 0):

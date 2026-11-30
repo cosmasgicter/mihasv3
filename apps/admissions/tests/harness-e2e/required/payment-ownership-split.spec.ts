@@ -821,17 +821,18 @@ test.describe('Student payment ownership split (R12.3)', () => {
     // that `poll_pending_payments_task` runs every 10 minutes (24 h cutoff, compressed
     // to zero here because a required test cannot wait a day). Since fixall F1.3 the
     // sweep expires a payment only when the provider confirms it did not complete, so
-    // the provider is first told it holds no collection under this reference (the
-    // answer real Lenco gives for a collection it never received). The adapter then
-    // has nothing left to settle for it, so the drain gate does not wait on it.
+    // the provider is first told it holds no collection under this reference (the 404
+    // and JSON body Lenco's v2.0 API definition documents for an unknown reference).
+    // The adapter then has nothing left to settle for it, so the drain gate does not
+    // wait on it.
     const [openRow] = await readPaymentRows(page.request, applicationId);
     expect(
       openRow?.transaction_reference,
       'the open attempt should carry the provider reference the sweep asks about',
     ).toBeTruthy();
     await declareNoCollectionAtProvider(String(openRow.transaction_reference));
-    // The sweep asks the provider about at most five payments per run, oldest first,
-    // so it runs until it has reached this one.
+    // The sweep asks the provider about at most five payments per run, rotating through
+    // the stale ones, so it runs until it has reached this one.
     await expect
       .poll(
         async () => {

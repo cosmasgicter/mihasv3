@@ -43,9 +43,12 @@ def _only_these_payments():
     from apps.documents.models import Payment
 
     Payment.objects.all().delete()
-    cache.delete("celery_lock:poll_pending_payments_task")
+    # The sweep's rotation cursor lives in the cache; start each test from the oldest.
+    for key in ("celery_lock:poll_pending_payments_task", "payment:expiry_cursor"):
+        cache.delete(key)
     yield
-    cache.delete("celery_lock:poll_pending_payments_task")
+    for key in ("celery_lock:poll_pending_payments_task", "payment:expiry_cursor"):
+        cache.delete(key)
 
 
 def _payment(*, age_hours: float, reference: str | None = "auto"):
@@ -220,6 +223,50 @@ def test_provider_checks_are_bounded_per_run_and_rotate():
 
 
 @override_settings(**LENCO)
+def test_undecided_payments_cannot_starve_the_ones_after_them():
+    """Every stale payment is asked once per ceil(N / 5) runs, however many stay undecided.
+
+    F1-R1-11: each run asks at most 5 and an undecided payment is asked again after an
+    hour, so a fixed oldest-first slice of 50 re-asked the oldest 30 for ever once
+    they stayed undecided, and the rows after them were never asked. The sweep now
+    rotates through the stale payments, so 40 undecided ones are all asked in 8 runs
+    ten minutes apart, and each is asked again only after the others.
+    """
+    from freezegun import freeze_time
+
+    from apps.documents.payment_service_mixins._admin import EXPIRY_PROVIDER_CHECKS_PER_RUN
+
+    payments = [_payment(age_hours=30 + index) for index in range(40)]
+    asked: list[str] = []
+
+    def undecided(reference, *args, **kwargs):
+        asked.append(reference)
+        return {"status": "pending", "reference": reference, "amount": "153.00", "currency": "ZMW"}, None
+
+    runs = -(-len(payments) // EXPIRY_PROVIDER_CHECKS_PER_RUN)
+    with patch(f"{_VER}._call_lenco_collection_status", side_effect=undecided), freeze_time(
+        timezone.now(), tick=False,
+    ) as clock:
+        for _ in range(runs):
+            _sweep()
+            clock.tick(timedelta(minutes=10))
+        first_cycle = list(asked)
+        for _ in range(runs):
+            _sweep()
+            clock.tick(timedelta(minutes=10))
+
+    references = {p.transaction_reference for p in payments}
+    assert len(first_cycle) == runs * EXPIRY_PROVIDER_CHECKS_PER_RUN
+    assert set(first_cycle) == references, (
+        f"{len(references - set(first_cycle))} stale payments were never asked in {runs} runs"
+    )
+    assert sorted(asked.count(ref) for ref in references) == [2] * len(references), (
+        "each payment is asked again only after every other one has had its turn"
+    )
+    assert {p.status for p in payments} == {"pending"}
+
+
+@override_settings(**LENCO)
 def test_the_poll_takes_the_sweeps_calls_out_of_its_batch():
     from apps.documents import tasks as documents_tasks
 
@@ -232,25 +279,99 @@ def test_the_poll_takes_the_sweeps_calls_out_of_its_batch():
     assert provider.call_count == 10, "one run makes at most 10 provider calls (R6.1)"
 
 
-def _response(status_code: int):
+#: Lenco's documented answer for a reference it holds no collection under: the 404
+#: example of GET /collections/status/{reference} in its v2.0 OpenAPI definition
+#: (https://lenco-api.readme.io/v2.0/reference/get-collection-by-reference), sent with
+#: the JSON content type every Lenco response has (its Getting Started page).
+LENCO_NOT_FOUND_BODY = {"status": False, "message": "Payment details was not found", "data": None}
+JSON = "application/json; charset=utf-8"
+
+
+def _response(status_code: int, body=None, content_type: str | None = None):
     response = MagicMock()
     response.status_code = status_code
+    response.headers = {"Content-Type": content_type} if content_type else {}
+    if isinstance(body, Exception):
+        response.json.side_effect = body
+    elif body is not None:
+        response.json.return_value = body
     if status_code >= 400:
         import requests
 
         response.raise_for_status.side_effect = requests.HTTPError(f"{status_code}")
     else:
         response.raise_for_status.return_value = None
-        response.json.return_value = {"data": {"status": "pending"}}
+        if body is None:
+            response.json.return_value = {"data": {"status": "pending"}}
     return response
 
 
-def test_http_404_is_reported_as_no_collection_without_a_retry():
+def test_lencos_own_404_is_reported_as_no_collection_without_a_retry():
     from apps.documents.payment_helpers import LENCO_COLLECTION_NOT_FOUND
 
-    with patch("requests.get", return_value=_response(404)) as get:
+    with patch("requests.get", return_value=_response(404, LENCO_NOT_FOUND_BODY, JSON)) as get:
         data, error = _call_lenco_collection_status("BNL-REF", "sk", "https://api.lenco.example", 10, max_retries=2)
     assert (data, error, get.call_count) == (None, LENCO_COLLECTION_NOT_FOUND, 1)
+
+
+def test_lencos_404_with_its_resource_not_found_error_code_is_no_collection():
+    """An error answer may add ``errorCode``; "11" is Lenco's "Resource not found"."""
+    from apps.documents.payment_helpers import LENCO_COLLECTION_NOT_FOUND
+
+    body = {**LENCO_NOT_FOUND_BODY, "errorCode": "11"}
+    with patch("requests.get", return_value=_response(404, body, JSON)):
+        assert _call_lenco_collection_status("BNL-REF", "sk", "https://api.lenco.example", 10) == (
+            None, LENCO_COLLECTION_NOT_FOUND,
+        )
+
+
+NOT_LENCOS_404 = {
+    # A proxy or web server in between: an HTML error page.
+    "html error page": (ValueError("not JSON"), "text/html"),
+    # A route that does not exist on the server the base URL names (the harness adapter's shape).
+    "json without lenco's envelope": ({"error": "not_found", "path": "/collections/status/BNL-REF"}, JSON),
+    "envelope saying status true": ({**LENCO_NOT_FOUND_BODY, "status": True}, JSON),
+    "envelope carrying data": ({**LENCO_NOT_FOUND_BODY, "data": {"status": "successful"}}, JSON),
+    "envelope without a message": ({"status": False, "data": None}, JSON),
+    "a different error code": ({**LENCO_NOT_FOUND_BODY, "errorCode": "13"}, JSON),
+    "lenco's body under another content type": (LENCO_NOT_FOUND_BODY, "text/plain"),
+    "no content type at all": (LENCO_NOT_FOUND_BODY, None),
+    "a json list": ([LENCO_NOT_FOUND_BODY], JSON),
+}
+
+
+@pytest.mark.parametrize("case", sorted(NOT_LENCOS_404))
+def test_a_404_that_is_not_lencos_own_answer_is_a_transport_failure_and_is_retried(case):
+    """Only Lenco's documented 404 body means "no collection"; any other 404 is not an answer.
+
+    Before fixall F1 round 2 every HTTP 404 counted as "no collection", so a wrong
+    ``LENCO_API_BASE_URL``, a provider route change or a proxy's error page would
+    have let the expiry sweep expire payments that may have succeeded (F1-R1-6).
+    """
+    body, content_type = NOT_LENCOS_404[case]
+    with patch("requests.get", return_value=_response(404, body, content_type)) as get:
+        data, error = _call_lenco_collection_status("BNL-REF", "sk", "https://api.lenco.example", 10, max_retries=2)
+    assert (data, error, get.call_count) == (None, TRANSPORT_ERROR, 3)
+
+
+@override_settings(**LENCO)
+def test_the_sweep_leaves_a_payment_pending_on_a_404_that_is_not_lencos():
+    payment = _payment(age_hours=30)
+    proxy_404 = _response(404, ValueError("not JSON"), "text/html")
+    with patch("requests.get", return_value=proxy_404):
+        expired, service = _sweep()
+    payment.refresh_from_db()
+    assert (expired, payment.status, service.expiry_provider_checks) == (0, "pending", 1)
+    assert _audits(payment, "payment.expired_by_reconciliation") == []
+
+
+@override_settings(**LENCO)
+def test_the_sweep_expires_a_payment_on_lencos_own_404():
+    payment = _payment(age_hours=30)
+    with patch("requests.get", return_value=_response(404, LENCO_NOT_FOUND_BODY, JSON)):
+        expired, _ = _sweep()
+    payment.refresh_from_db()
+    assert (expired, payment.status) == (1, "expired")
 
 
 def test_a_server_error_is_still_a_transport_failure_and_is_retried():

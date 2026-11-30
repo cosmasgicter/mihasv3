@@ -89,14 +89,17 @@ export async function closeAbandonedAdapterCollection(reference: string): Promis
 
 /**
  * Tell the adapter the provider holds no collection under `reference`, so its
- * status call answers HTTP 404 from now on.
+ * status call answers HTTP 404 from now on, with Lenco's documented body.
  *
  * Since fixall F1.3 (decided 2026-11-30) the platform's expiry sweep expires a
  * payment only when the provider confirms it did not complete, and "no collection
- * under this reference" is that answer: no money can have moved through it. Real
- * Lenco gives it for a reference it never received, for example a card attempt the
- * student closed before paying. The adapter marks the reference settled, so the
- * drain gate does not wait on it. It never touches the platform's ledger.
+ * under this reference" is that answer: no money can have moved through it. Lenco's
+ * v2.0 OpenAPI definition of `GET /collections/status/{reference}`
+ * (https://lenco-api.readme.io/v2.0/reference/get-collection-by-reference) documents
+ * it as a 404 with `{"status": false, "message": "Payment details was not found",
+ * "data": null}`; a 404 without that JSON body leaves the payment pending
+ * (F1-R1-6). The adapter marks the reference settled, so the drain gate does not wait
+ * on it. It never touches the platform's ledger.
  */
 export async function declareNoCollectionAtProvider(reference: string): Promise<void> {
   const ctx = await adapterContext();
@@ -188,7 +191,7 @@ async function runHarnessDjangoShell(statements: string[]): Promise<string> {
  * cutoff. Since fixall F1.3 the sweep first asks the provider about each stale
  * payment and expires one only when the provider has no collection under its
  * reference ({@link declareNoCollectionAtProvider}); it asks about at most five
- * per run, oldest first, so a caller may need more than one run. This runs that
+ * per run, rotating through the stale ones, so a caller may need more than one run. This runs that
  * exact method through the harness `web` container; the only thing changed is the
  * cutoff, because a required test cannot wait a day. The transition still goes
  * through `_transition` (the sole writer, ADR-007), still audits

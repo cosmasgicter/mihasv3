@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.documents.models import Payment
@@ -34,6 +35,12 @@ EXPIRY_PROVIDER_CHECKS_PER_RUN = 5
 #: this long, so a few undecided payments cannot take every run's checks.
 EXPIRY_RECHECK_SECONDS = 3600
 _EXPIRY_CHECK_CACHE_KEY = "payment:expiry_check:{}"
+#: Where the sweep's rotation stands: ``"<created_at ISO>|<payment id>"`` of the last
+#: payment it asked the provider about. The next run starts after it and wraps round
+#: to the oldest, so undecided payments cannot keep the ones after them from ever
+#: being asked (F1-R1-11). Losing it (a cache flush) only restarts the rotation.
+_EXPIRY_CURSOR_CACHE_KEY = "payment:expiry_cursor"
+_EXPIRY_CURSOR_SECONDS = 7 * 24 * 3600
 # The poll's ceilings (R6.1, R6.2, ``apps/documents/tasks.py``). Settings overrides
 # are clamped to them, so they can only make the sweep more conservative.
 _POLL_BATCH_CEILING = 10
@@ -69,17 +76,71 @@ def _expiry_call_bounds() -> tuple[int, int]:
 
 
 def _checked_recently(payment_id) -> bool:
+    """True when the provider was asked about this payment less than an hour ago."""
     try:
-        return bool(cache.get(_EXPIRY_CHECK_CACHE_KEY.format(payment_id)))
+        value = cache.get(_EXPIRY_CHECK_CACHE_KEY.format(payment_id))
     except Exception:  # a cache outage must not stop the sweep; ask the provider again
         return False
+    if not value:
+        return False
+    try:
+        checked_at = datetime.fromisoformat(str(value))
+    except ValueError:
+        return False
+    return timezone.now() - checked_at < timedelta(seconds=EXPIRY_RECHECK_SECONDS)
 
 
 def _remember_check(payment_id) -> None:
     try:
-        cache.set(_EXPIRY_CHECK_CACHE_KEY.format(payment_id), 1, timeout=EXPIRY_RECHECK_SECONDS)
+        cache.set(
+            _EXPIRY_CHECK_CACHE_KEY.format(payment_id),
+            timezone.now().isoformat(),
+            timeout=EXPIRY_RECHECK_SECONDS,
+        )
     except Exception:
         logger.warning("expire_stale: could not record the check of payment %s", payment_id)
+
+
+def _read_cursor() -> Optional[tuple[datetime, str]]:
+    try:
+        value = cache.get(_EXPIRY_CURSOR_CACHE_KEY)
+    except Exception:
+        return None
+    if not value or "|" not in str(value):
+        return None
+    created_at, payment_id = str(value).split("|", 1)
+    try:
+        return datetime.fromisoformat(created_at), str(UUID(payment_id))
+    except ValueError:
+        return None
+
+
+def _move_cursor(payment) -> None:
+    try:
+        cache.set(
+            _EXPIRY_CURSOR_CACHE_KEY,
+            f"{payment.created_at.isoformat()}|{payment.id}",
+            timeout=_EXPIRY_CURSOR_SECONDS,
+        )
+    except Exception:
+        logger.warning("expire_stale: could not record where the rotation stands")
+
+
+def _rotation_candidates(stale, batch_cap: int) -> list:
+    """Up to ``batch_cap`` stale payments, starting after the cursor and wrapping round.
+
+    Ordered by ``(created_at, id)``. Without a cursor this is the oldest-first slice.
+    """
+    order = ("created_at", "id")
+    cursor = _read_cursor()
+    if cursor is None:
+        return list(stale.order_by(*order)[:batch_cap])
+    created_at, payment_id = cursor
+    after = Q(created_at__gt=created_at) | Q(created_at=created_at, id__gt=payment_id)
+    candidates = list(stale.filter(after).order_by(*order)[:batch_cap])
+    if len(candidates) < batch_cap:
+        candidates += list(stale.exclude(after).order_by(*order)[: batch_cap - len(candidates)])
+    return candidates
 
 
 class PaymentAdminMixin:
@@ -260,32 +321,37 @@ class PaymentAdminMixin:
 
         Decided 2026-11-30 under the owner's full approval (fixall F1.3): nothing
         may expire a payment that may have succeeded. Each candidate (``pending``,
-        older than the cutoff, oldest first) is first checked with the provider
-        through ``verify``, the single verification path:
+        older than the cutoff) is first checked with the provider through
+        ``verify``, the single verification path:
 
         * the provider says successful: ``verify`` settles it (``successful``, or
           left ``pending`` with a risk flag when the integrity gate refuses);
         * the provider says failed: ``verify`` moves it to ``failed``;
         * the provider is unreachable or the collection is still pending: it stays
           ``pending`` and is asked about again after ``EXPIRY_RECHECK_SECONDS``;
-        * the provider has no collection under the reference (HTTP 404): it is
-          ``expired``, because no money can have moved through it;
+        * Lenco answers with its own "not found" body (HTTP 404, see
+          ``payment_helpers._is_lencos_no_collection_answer``): it is ``expired``,
+          because no money can have moved through the reference. Any other 404
+          counts as unreachable (F1-R1-6);
         * the payment carries no provider reference: it is ``expired`` without a
           call, because the provider was never asked to collect anything.
 
         At most ``EXPIRY_PROVIDER_CHECKS_PER_RUN`` provider calls are made, each
-        with the poll's ceilings (10 s, 2 retries, R6.2). The number made is left
-        on ``self.expiry_provider_checks`` so the poll task can take it out of its
-        own batch (R6.1). Returns the number of payments expired.
+        with the poll's ceilings (10 s, 2 retries, R6.2). The candidates rotate:
+        each run starts after the last payment the previous run asked about, in
+        ``(created_at, id)`` order, and wraps round to the oldest, so every stale
+        payment is asked once per ``ceil(N / EXPIRY_PROVIDER_CHECKS_PER_RUN)``
+        runs however many stay undecided (F1-R1-11). The number of calls made is
+        left on ``self.expiry_provider_checks`` so the poll task can take it out
+        of its own batch (R6.1). Returns the number of payments expired.
         """
         from celery.exceptions import SoftTimeLimitExceeded
 
         self.expiry_provider_checks = 0
         cutoff = timezone.now() - timedelta(hours=older_than_hours)
-        candidates = list(
-            Payment.objects.filter(
-                status="pending", created_at__lt=cutoff,
-            ).order_by("created_at")[:batch_cap]
+        candidates = _rotation_candidates(
+            Payment.objects.filter(status="pending", created_at__lt=cutoff),
+            batch_cap,
         )
         check_budget = _expiry_check_budget()
         timeout, max_retries = _expiry_call_bounds()
@@ -301,6 +367,7 @@ class PaymentAdminMixin:
                     if self.expiry_provider_checks >= check_budget or _checked_recently(payment.id):
                         continue
                     self.expiry_provider_checks += 1
+                    _move_cursor(payment)
                     result = self.verify(
                         payment.id,
                         actor_id=None,

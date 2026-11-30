@@ -441,7 +441,7 @@ When the intake deadline has passed, `IntakeEnforcer.check_submission()` checks 
 
 ### Payment Retry Limits
 
-`PaymentService.initiate_payment()` enforces a maximum of 5 payment attempts per application (excluding expired payments older than 7 days). The `poll_pending_payments_task` runs `PaymentService.expire_stale` on payments pending > 24 hours, which asks the provider first through `verify` (fixall F1.3, decided 2026-11-30): successful and failed answers settle the payment, an unreachable provider or a still-pending collection leaves it pending, and only "no collection under this reference" (HTTP 404) or a payment with no provider reference expires it. At most 5 such checks per run, taken out of the poll's batch of 10. Forward-only transitions include `pending → expired`.
+`PaymentService.initiate_payment()` enforces a maximum of 5 payment attempts per application (excluding expired payments older than 7 days). The `poll_pending_payments_task` runs `PaymentService.expire_stale` on payments pending > 24 hours, which asks the provider first through `verify` (fixall F1.3, decided 2026-11-30): successful and failed answers settle the payment, an unreachable provider or a still-pending collection leaves it pending, and only Lenco's own "no collection under this reference" answer (HTTP 404 with its documented JSON body; any other 404 counts as unreachable) or a payment with no provider reference expires it. At most 5 such checks per run, taken out of the poll's batch of 10, rotating through the stale payments so undecided ones cannot starve the rest. Forward-only transitions include `pending → expired`.
 
 ### Batch Operation Safety
 

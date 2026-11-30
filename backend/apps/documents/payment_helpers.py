@@ -180,11 +180,57 @@ def _sanitize_lenco_response(data):
 # Lenco API call helpers
 # ---------------------------------------------------------------------------
 
-#: The error ``_call_lenco_collection_status`` returns when the provider answers
-#: HTTP 404 for the reference: it has no collection under it, so no money can have
-#: moved through it. The only provider answer that lets the expiry sweep expire a
-#: payment (fixall F1.3); every other error means the provider could not answer.
+#: The error ``_call_lenco_collection_status`` returns when Lenco itself answers that
+#: it has no collection under the reference, so no money can have moved through it.
+#: The only provider answer that lets the expiry sweep expire a payment (fixall
+#: F1.3); every other error means the provider could not answer.
 LENCO_COLLECTION_NOT_FOUND = "Payment provider has no collection with this reference."
+#: Lenco's error code for "Resource not found" (its v2.0 Getting Started page lists
+#: the codes an error answer may carry in ``errorCode``).
+_LENCO_RESOURCE_NOT_FOUND_CODE = "11"
+
+
+def _is_lencos_no_collection_answer(resp) -> bool:
+    """True only for Lenco's own documented answer to an unknown collection reference.
+
+    Lenco's v2.0 OpenAPI definition of ``GET /collections/status/{reference}``
+    (https://lenco-api.readme.io/v2.0/reference/get-collection-by-reference) gives
+    this 404 example::
+
+        {"status": false, "message": "Payment details was not found", "data": null}
+
+    and its Getting Started page says every response is JSON in that envelope
+    (``status``, ``message``, ``data``), that 404 means the requested resource does
+    not exist, and that an error answer may add ``errorCode`` ("11": resource not
+    found). So a 404 counts as "no collection" only with a JSON content type and that
+    envelope: ``status`` exactly false, ``data`` null, a string ``message`` (which
+    Lenco says is informational, so its wording is not read), and no ``errorCode``
+    other than "11".
+
+    Any other 404 is not the provider's answer about the reference: a proxy's error
+    page, a server that is not Lenco's, or a path that does not exist because
+    ``LENCO_API_BASE_URL`` lacks its version segment or the provider moved a route
+    (fixall F1-R1-6). Such a 404 is treated as before F1: a transport failure, so the
+    payment stays pending.
+    """
+    if getattr(resp, "status_code", None) != 404:
+        return False
+    headers = getattr(resp, "headers", None) or {}
+    content_type = headers.get("Content-Type") or headers.get("content-type") or ""
+    if not isinstance(content_type, str) or content_type.split(";")[0].strip().lower() != "application/json":
+        return False
+    try:
+        body = resp.json()
+    except (ValueError, AttributeError):
+        return False
+    if not isinstance(body, dict):
+        return False
+    if body.get("status") is not False or body.get("data") is not None:
+        return False
+    if not isinstance(body.get("message"), str):
+        return False
+    error_code = body.get("errorCode")
+    return error_code is None or str(error_code) == _LENCO_RESOURCE_NOT_FOUND_CODE
 
 
 def _call_lenco_collection_status(
@@ -209,9 +255,11 @@ def _call_lenco_collection_status(
     its wall-clock budget (R6.2). A non-JSON body from a successful HTTP call is
     not retried — it is a provider contract error, not a transport failure.
 
-    HTTP 404 is an answer, not a transport failure: the provider has no collection
-    under this reference. It returns ``(None, LENCO_COLLECTION_NOT_FOUND)`` at once,
-    without retrying (fixall F1.3).
+    Lenco's own 404 answer (``_is_lencos_no_collection_answer``) is an answer, not a
+    transport failure: the provider has no collection under this reference. It
+    returns ``(None, LENCO_COLLECTION_NOT_FOUND)`` at once, without retrying (fixall
+    F1.3). Any other 404 goes through ``raise_for_status`` like every other HTTP
+    error, so it is retried and ends as the transport error (F1-R1-6).
     """
     import logging as _logging
     import requests as _http_requests
@@ -233,9 +281,15 @@ def _call_lenco_collection_status(
                 },
                 timeout=timeout,
             )
-            if getattr(resp, "status_code", None) == 404:
+            if _is_lencos_no_collection_answer(resp):
                 _logger.info("Lenco API has no collection for reference %s", reference)
                 return None, LENCO_COLLECTION_NOT_FOUND
+            if getattr(resp, "status_code", None) == 404:
+                _logger.warning(
+                    "Lenco API answered 404 for reference %s without Lenco's own error body; "
+                    "treating the provider as unreachable",
+                    reference,
+                )
             resp.raise_for_status()
         except _http_requests.RequestException:
             _logger.info(
