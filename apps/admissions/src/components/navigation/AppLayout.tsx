@@ -154,7 +154,10 @@ const AppLayoutContent = React.memo(function AppLayoutContent({ children }: AppL
   // Determine mobile header props from current route
   const pageTitle = resolvePageTitle(location.pathname)
   const showBack = backRoutes.has(location.pathname) || location.pathname.includes('/application/')
-  const isStudentRoute = location.pathname.startsWith('/student')
+  // `/apply` is the wizard's alias, so it is a student route too: without it a
+  // student's mobile header there had no profile, notification or log-out control
+  // (fixall F2.5; the one still-relevant line of commit 34fdea8be).
+  const isStudentRoute = location.pathname.startsWith('/student') || location.pathname === '/apply'
   const isWizardRoute = location.pathname === '/apply' || location.pathname.startsWith(pathFor('student.applicationWizard'))
   // The review page carries its own sticky decision bar; the bottom navigation
   // would sit over it (task 30.3, R17.3).
