@@ -621,6 +621,15 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_FROM = os.environ.get("EMAIL_FROM", "noreply@beanola.com")
 ERROR_ALERT_EMAIL = os.environ.get("ERROR_ALERT_EMAIL", "admin@beanola.com")
 
+# Outbound email hold (fixall F1.3, decided 2026-11-30 under the owner's full
+# approval). While it is on the platform sends no email: queued EmailQueue rows
+# are left exactly as they are (pending stays pending, a retrying row keeps its
+# retry count) and go out once the hold is lifted, and the one direct send, the
+# duplicate-registration notice, is skipped. Off unless the environment turns it
+# on; the new-server runbook turns it on for the first boot after the outage and
+# lifts it after outage_recovery has been applied.
+OUTBOUND_EMAIL_HOLD = os.environ.get("OUTBOUND_EMAIL_HOLD", "").lower() in ("1", "true", "yes")
+
 # ---------------------------------------------------------------------------
 # Uptime monitoring — internal health check URL
 # ---------------------------------------------------------------------------

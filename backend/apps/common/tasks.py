@@ -32,6 +32,11 @@ EMAIL_PROCESSING_RECLAIM_AGE = timedelta(minutes=10)
 # ---------------------------------------------------------------------------
 
 
+def outbound_email_held() -> bool:
+    """True while ``OUTBOUND_EMAIL_HOLD`` is on: send nothing, leave every queued row as it is."""
+    return bool(getattr(settings, "OUTBOUND_EMAIL_HOLD", False))
+
+
 def dispatch_email(email_queue_id: str) -> None:
     """Best-effort push to Celery broker. If broker is down the EmailQueue
     row still exists with status='pending' and will be picked up by the
@@ -57,6 +62,10 @@ def process_pending_emails_task(self):
     was down when the request handler tried .delay()). Limits to 50 per
     run to avoid long-running transactions.
     """
+    if outbound_email_held():
+        # Nothing is reclaimed or dispatched: the rows wait, unchanged, for the hold to lift.
+        logger.info("process_pending_emails_task: skipped (outbound email hold is on)")
+        return
     if not cache.add("celery_lock:process_pending_emails_task", "1", timeout=180):
         logger.info("process_pending_emails_task: skipped (already running)")
         return
@@ -196,6 +205,12 @@ def send_email_task(self, email_queue_id):
     Retry delays: 60s, 120s, 240s (exponential backoff).
     """
     from apps.common.models import EmailQueue
+
+    if outbound_email_held():
+        # Before the claim, so the row keeps its status and retry count; the sweep
+        # dispatches it again once the hold is lifted.
+        logger.info("send_email_task: email %s left queued (outbound email hold is on)", email_queue_id)
+        return
 
     try:
         email_record = EmailQueue.objects.get(id=email_queue_id)

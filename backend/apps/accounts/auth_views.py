@@ -399,26 +399,33 @@ class RegisterView(APIView):
 
         # Check if email already exists - return generic success to not reveal existence
         if Profile.objects.filter(email__iexact=data["email"]).exists():
-            try:
-                from apps.common.email_links import forgot_password_url, signin_url
-                from django.core.mail import send_mail
+            from apps.common.tasks import outbound_email_held
 
-                sign_in_link = signin_url()
-                forgot_link = forgot_password_url()
+            # The outbound email hold sends nothing (fixall F1.3). This notice is
+            # sent directly, not queued, so while the hold is on it is skipped.
+            if outbound_email_held():
+                logger.info("Duplicate-registration notice skipped: the outbound email hold is on")
+            else:
+                try:
+                    from apps.common.email_links import forgot_password_url, signin_url
+                    from django.core.mail import send_mail
 
-                send_mail(
-                    subject="Beanola Account — Sign-in Attempt",
-                    message=(
-                        "Someone tried to create an account with this email address. "
-                        f"If this was you, try signing in instead at {sign_in_link}. "
-                        f"If you forgot your password, reset it at {forgot_link}."
-                    ),
-                    from_email=None,
-                    recipient_list=[data["email"]],
-                    fail_silently=True,
-                )
-            except Exception:
-                logger.debug("Failed to send duplicate-registration notice")
+                    sign_in_link = signin_url()
+                    forgot_link = forgot_password_url()
+
+                    send_mail(
+                        subject="Beanola Account — Sign-in Attempt",
+                        message=(
+                            "Someone tried to create an account with this email address. "
+                            f"If this was you, try signing in instead at {sign_in_link}. "
+                            f"If you forgot your password, reset it at {forgot_link}."
+                        ),
+                        from_email=None,
+                        recipient_list=[data["email"]],
+                        fail_silently=True,
+                    )
+                except Exception:
+                    logger.debug("Failed to send duplicate-registration notice")
 
             return Response(
                 {
