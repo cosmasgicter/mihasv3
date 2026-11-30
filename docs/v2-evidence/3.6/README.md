@@ -9,10 +9,13 @@
 **Candidate base commit:** `bae29a28d9657f288b3339062adb31285959c966` (task-3.6
 tool/test files are working-tree additions — this task does not commit).
 **Schema fingerprint (release DB):**
-`sha256:333340c2c25f628e2a7a50bed6d52cd31c08683eb2dbc1b914db2faa5244d367`
-(re-emitted 2026-11-29 by the finish-2026-11-21 run, W4, after Spec B task 6.5 changed
+`sha256:9db91753e5b6ab56a1da88685e8ed03970dfac47ebc686590f1e7e1df81ee390`
+(re-emitted 2026-11-30 by the fixall-2026-11-30 run, F1.5, after
+`2026_07_16_02_canonical_assignment_backfill.sql` was made trigger-safe; see the
+regeneration log at the foot of this file. Before that `sha256:333340c2…`, re-emitted
+2026-11-29 by the finish-2026-11-21 run, W4, after Spec B task 6.5 changed
 `2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` and
-`2026_11_22_02_fk_covering_indexes.sql`; see the regeneration log at the foot of this file.
+`2026_11_22_02_fk_covering_indexes.sql`.
 Before that `sha256:3da11bf9…`, re-emitted the same day after student-journey-repair
 task 3.15 changed `2026_11_02_01_repair_document_snapshot_presence.sql`. Before that `sha256:2ce3f084…`,
 re-emitted 2026-11-22 when Spec B task 6.1 made `00_full_schema.sql` the verified
@@ -316,3 +319,15 @@ EXISTS`. Still 82 rows (36 June 2026+); the only checksums that changed are thos
 (`9629c1714028…` to `921e1dc6d498…`, `0452508dcdfe…` to `8575b825d238…`). Neither script is
 in the Neon capture's migration history or on any database outside this machine.
 `--check-freshness` reports FRESHNESS OK, and the fingerprint moves to `sha256:333340c2…`.
+### Regeneration 2026-11-30 (fixall-2026-11-30, F1.5: the canonical-assignment backfill)
+Re-emitted by the same §5 path on a fresh `v2_mig_history_f1` (local Postgres 17.10)
+because `2026_07_16_02_canonical_assignment_backfill.sql` now runs its statements in one
+DO block with the two BEFORE triggers on `applications` turned off, as the task 3.15
+repair does (decided 2026-11-30 under the owner's full approval). `migrate --noinput`
+created Django's tables, `apply_sql_migrations` applied 38 of 51 scripts with 0 failures,
+and a second run reported "All 51 migrations already applied". Still 82 rows (36 June
+2026+); the only checksum that changed is that script's, `92d8d09e3d75…` to
+`a44f4b4ac2b6…`. No database outside this machine recorded the old checksum: the Neon
+capture's migration history does not name the script, and it was added after the old
+server's last successful deploy. `--check-freshness` reports FRESHNESS OK, and the
+fingerprint moves to `sha256:9db91753…`.
