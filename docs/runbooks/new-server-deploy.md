@@ -706,140 +706,183 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
   first boot did. Then the dry run, the counts, `--apply`, the hold and beat (steps 7 to 11).
 - Stop automatic deploys at any time with `gh workflow disable deploy.yml`.
 
-## 9. Rehearsal record (2026-11-29)
+## 9. Rehearsal record (2026-11-30)
 
-> This is the record of the first rehearsal (2026-11-29), before the 2026-11-30 changes
-> above (beat behind a profile, the email hold, `outage_recovery`, the provider-checked
-> payment expiry, the jobs origin out of CORS). The rehearsal of this version replaces it.
-
-Rehearsed on a development machine in the finish-2026-11-21 run (workstream W5). The
-evidence (commands, outputs, logs) is kept with that run, outside the repository.
+Rehearsed on a development machine in the fixall-2026-11-30 run (workstream F1), on commit
+`75016a82b168`, in the first-boot order of section 6. The evidence (commands, outputs, logs)
+is kept with that run, outside the repository. This record replaces the one of the first
+rehearsal (2026-11-29, workstream W5 of the finish run), which described the code before
+the decisions of 2026-11-30. The checks of that rehearsal that still apply to this version
+are kept at the end of this section.
 
 **What ran:**
 
 - Both images were built from a clean export of the commit, with the workflow's
   Dockerfiles, build contexts and build-argument names, and tagged locally, never pushed.
   The four public URL arguments had the repository variables' values, `VITE_APP_VERSION`
-  was the commit's 12-character tag and `VITE_SIGN_IN_URL` was empty, as in the workflow.
-  `VITE_GLITCHTIP_DSN` and `VITE_LENCO_PUBLIC_KEY` were synthetic.
-- `deploy/docker-compose.prod.yml` ran unchanged under a local override.
+  was the commit's 12-character tag, `VITE_SIGN_IN_URL` was empty and
+  `VITE_JOBS_OPS_ENABLED` was not passed, as in the workflow. `VITE_GLITCHTIP_DSN` and
+  `VITE_LENCO_PUBLIC_KEY` were synthetic.
+- `deploy/docker-compose.prod.yml` ran unchanged under a local override, started the way
+  the workflow starts it (`up -d --wait --wait-timeout 240`, no service named).
 - A synthetic stand-in for the Neon dump was built from `backend/scripts/00_full_schema.sql`
-  plus synthetic legacy rows.
+  plus synthetic legacy rows and an outage backlog. The "old server" stopped 52 days before
+  the rehearsal, on 2026-10-09, and every category `outage_recovery` handles had rows before
+  the outage, inside it and after the boot.
+- `deploy/RUNBOOK.md` section 3's blocks 3b to 3e and this runbook's blocks of sections 5,
+  6 and 7 were taken from the commit and run as written, with the rehearsal's compose
+  override added to each compose call.
 - `deploy/backup-db.sh` and `deploy/configure-r2-profile.sh` ran unchanged, with a
   temporary home directory for the `aws` profile.
+- The machine was kept from sleeping for the whole run (`systemd-inhibit` and
+  `gnome-session-inhibit`), and its journal shows no suspend during it.
 
 **What it proved:**
 
 1. The server refuses to start, naming the variable, without any of the 13 required names,
    and starts with all of them.
-2. An empty database is refused. A Neon-shaped restore, made with section 3 of
-   `deploy/RUNBOOK.md`, was migrated by the first boot inside the deploy's 240-second wait:
-   38 scripts, the repair script among them. The second boot did nothing.
-3. `seed_school_admins` is additive: a grant added after the first run survived the second
-   run, and an unchanged membership wrote no audit event. `seed_tenant_document_profiles`
-   is idempotent.
-4. `/health/live/` and `/health/ready/` answered 200 through the edge, with the certificate
-   verified.
-5. The Celery worker and beat started; the uptime task ran through the broker and reached
-   the API through the edge.
-6. Two client addresses behind Caddy had separate rate-limit buckets, and a forged
-   `X-Forwarded-For` header did not open a new one.
-7. CORS allowed the configured origins with credentials and refused any other origin. The
-   CSRF header check refused a missing or forged token and accepted the real one.
-8. The four Spec A journey-gate specs passed at 390x844 and 1440x900 in the pinned browser
-   image: the 1 Mbit/s uplink, the staff decision and the acceptance letter included.
-9. A backup of the stack went to the bucket, the old dump was pruned, and the dump was
-   restored into a scratch Postgres 17 with every table's row count equal.
+2. An empty database is refused (`MIGRATION_HISTORY_NOT_EXTENDED`). `deploy/RUNBOOK.md`
+   section 3 kept a truncated dump after its failed restore (`dump KEPT`, no table created)
+   and shredded the real dump only after a restore with matching application counts (15
+   and 15). The first boot applied 38 scripts inside the deploy's wait (healthy after 14
+   seconds) and changed no application row's status, `updated_at` or tracking code. The
+   second boot logged `All 51 migrations already applied. Nothing to do.`
+3. Order step 3: the deploy's `up` created caddy, web, celery, postgres and redis and **no
+   beat container**, and `OUTBOUND_EMAIL_HOLD` was on. An email the new server queued then
+   (a password reset) stayed pending, and nothing reached the mail server.
+4. Order step 4, the dry run: outage start `2026-10-09T18:12:18+00:00`, the stand-in's last
+   activity (a sign-in attempt), found as the newest activity before the latest gap of 72
+   hours or more. Counts: 2 condition deadlines, 2 enrolment deadlines, 1 draft, 1
+   interview, 3 queued emails and 3 pending payments. It wrote nothing and printed the
+   `--apply` command for that start.
+5. Order step 6: `--apply` without `--outage-start` was refused. The printed command moved
+   the 2 condition and 2 enrolment deadlines to the first boot plus 14 days, and marked the
+   3 old-server emails not sent with the reason "outage". It did not move the condition
+   whose evidence was submitted, the deadline due before the outage or the deadlines due
+   after the boot. Every application row kept its status, `updated_at` and tracking code,
+   both `applications` triggers were on again, and the record and 8 audit events (no
+   personal data) were written. A second `--apply`, and one with no flag, changed nothing.
+6. Order steps 7 and 8: emptying the hold and `up -d --wait web celery` recreated both, and
+   still no beat container existed. Adding `COMPOSE_PROFILES=beat` and `up -d --wait beat`
+   created beat. Beat sent nothing in its first 100 seconds. Its first dispatch was the
+   email sweep at about 120 seconds, which sent the held password reset; the outage mail
+   stayed unsent.
+7. The lifecycle tasks, each sent once through the broker in place of its daily time: the
+   condition, enrolment and draft that fell due before the outage expired, and the interview
+   before it was completed. The moved deadlines, the draft last active inside the outage and
+   the interview inside it were left as they were.
+8. The payment poll, 10 minutes after beat started, asked the provider stand-in before it
+   expired anything: the payment with no provider reference expired without a call, the
+   one the provider answered "no collection" (Lenco's documented 404 body) expired, the one
+   the provider did not know stayed pending, and the successful one was not touched.
+   Section 7's check for a 404 without Lenco's body found no line.
+9. `docker compose stop beat`, 960 seconds stopped (longer than the 600-second payment
+   poll and the 900-second uptime check), then `start beat` on the same container: nothing
+   was sent in the first 110 seconds, and the first dispatch was the email sweep at about
+   120 seconds. Before the fix, the same stop and start sent every overdue task at once
+   (W5-R3-1).
+10. `seed_school_admins` is additive and `seed_tenant_document_profiles` idempotent.
+    `/health/live/` and `/health/ready/` answered 200 through the edge with the certificate
+    verified. The worker and beat started, and the uptime task ran through the broker. Two
+    client addresses behind Caddy had separate rate-limit buckets.
+11. CORS allowed the app and API origins with credentials and refused the jobs-ops origin
+    and any other; the CSRF header check refused a missing or forged token. The admissions
+    site's CSP, whose API origin comes from `API_HOST`, let every API call of the journeys
+    through (a blocked call is a console error, which fails them). The jobs-ops site showed
+    "Jobs-ops is not enabled" and made no API request.
+12. The four journey-gate specs passed at 390x844 and 1440x900 in the pinned browser image
+    (20-second links, 1 Mbit/s uplink, the staff decision and the acceptance letter).
+13. Spec A task 6.3's production variant passed once, with the stack switched to
+    production's 900-second links and storage served under a name outside the stack: the
+    first link was refused after it expired, and View, the slip and the letter worked
+    (16.1 minutes; the wait for the first link took 907 seconds).
+14. A backup went to `dumps/` in the bucket. The prune deleted only the script's own old
+    dump under `dumps/` and left the old server's top-level dump and its `kept/` copy. The
+    dump restored into a scratch Postgres 17 with every table's row count equal.
 
 **How it differs from a real server:**
 
 - Caddy used its internal issuer with a throwaway local CA instead of Let's Encrypt, and it
   was published on loopback high ports instead of 80 and 443.
-- The browser reached the production host names through a host-resolver map.
+- The browser reached the production host names through a host-resolver map, and the
+  production variant reached storage as `storage.rehearsal.invalid` (plain HTTP on a
+  loopback port) instead of an R2 host over HTTPS.
 - MinIO stood in for R2 (with a private bucket), Mailpit for SMTP (over implicit TLS) and
-  the harness Lenco adapter for the payment API and its widget.
+  the harness Lenco adapter for the payment API and its widget. The adapter answers a
+  reference it holds no collection for with Lenco's documented 404 body, so the rehearsal
+  cannot show what Lenco's live server answers (section 7 checks for that).
 - The backend's error-tracker DSN was empty. The frontend build refuses to run without a
   DSN, so it got a synthetic one on a reserved `.invalid` host.
 - The images were built with Docker's legacy builder (the machine has no buildx), from the
   machine's copies of the base images.
 - The rehearsal `.env` pointed the backend at the stand-ins (`S3_ENDPOINT_URL`,
-  `ZOHO_SMTP_HOST` and `ZOHO_SMTP_PORT`, `LENCO_API_BASE_URL`) and set two optional names
-  that the template leaves unset: `S3_PUBLIC_ENDPOINT_URL`, a loopback listener, because
-  the browser and the containers reached MinIO under different names, and
-  `S3_SIGNED_URL_TTL_SECONDS=20`, the journey gate's link lifetime, instead of the default
-  900.
+  `ZOHO_SMTP_HOST` and `ZOHO_SMTP_PORT`, `LENCO_API_BASE_URL`) and set
+  `S3_PUBLIC_ENDPOINT_URL` to a loopback listener, because the browser and the containers
+  reached MinIO under different names. The journey gate ran with
+  `S3_SIGNED_URL_TTL_SECONDS=20`, the production variant with the default 900.
+- The lifecycle tasks were sent by hand once each, instead of waiting for their daily
+  times. Between the journey gate and the production variant the rate-limit counters were
+  cleared through Redis (a rehearsal step, never part of the spec).
 - Every container of the stack except Caddy ran on internal networks with no route off the
-  machine.
-- No real data was used.
+  machine. No real data was used.
 
 **Fixed because of it:**
 
-- The template's `CORS_ALLOWED_ORIGINS` now lists the jobs origin.
-- `deploy/RUNBOOK.md` sections 3c and 3d expand the database variables inside the container.
-- The journey gate can run against a production-shaped edge, and its one console allowance
-  accepts the HTTP/2 form of the line.
+- The env template asked for `AUDIT_LOG_ENCRYPTION_KEY=CHANGE_ME_32+_chars`, and such a
+  string is not a Fernet key: production started, but logged `Invalid
+  AUDIT_LOG_ENCRYPTION_KEY configuration` on every audited request and stored no encrypted
+  network context. The template and section 4 now ask for a Fernet key and give the
+  command.
+- `queue_email` left `email_queue.created_at` NULL, and the email sweep picks rows by
+  `created_at`, so an email held by `OUTBOUND_EMAIL_HOLD` was never sent after the hold
+  lifted. `queue_email` now records the time, and `outage_recovery` treats an undated
+  queued row as the old server's outage mail.
+- Section 6's check for a beat container lists services with the profile named, instead of
+  matching container names, and step 11 waits for beat's first log line.
+- The production variant's first full run failed: the laptop running the rehearsal
+  suspended for four hours during step 8's wait, the student's 30-minute access token
+  lapsed, and the notification bell's next poll answered 401, which the harness gate fails
+  on. Every step's own check had passed. The same 401 would come without a suspend at a
+  link lifetime above about 28 minutes, so the variant now refuses one above 1320 seconds,
+  and section 7 says to keep the machine awake. The run recorded above passed with sleep
+  inhibited.
 
-**Checked after the review (2026-11-29), on the same machine:**
+**Kept from the 2026-11-29 rehearsal (the commands are unchanged or changed as stated):**
 
+- Section 5's copy block (byte-identical since): it printed `copy confirmed` for three
+  dumps named like the old server's nightly ones and nested nothing on a second run. It
+  printed `copy NOT confirmed` for a mistyped bucket name, a wrong secret key and an empty
+  bucket, and named the dump whose kept copy had been deleted. The first version of the
+  copy, a recursive copy with `--include` filters, nested a second run under `kept/kept/`.
+- Section 5's restore from a kept copy: onto a new volume it waited for the real server and
+  exited 0, and a truncated dump failed and was kept. Since then the local copy is shredded
+  in a block of its own, only after a recorded `restore ok`. This rehearsal ran that
+  pattern in `deploy/RUNBOOK.md` 3c to 3e (item 2), not in this block.
 - The first deploy's failure path, on a scratch compose project shaped like the production
   file (local images, no network). After a boot overran the wait, the trap's `up` failed on
   the template's placeholder names with `invalid reference format`. The running `web`
-  container was left as it was, and `caddy` stayed created but not started.
-  `docker compose run` failed the same way. Once the boot finished and the real tag was
-  pinned again, `up -d --wait` started `caddy` and left `web` as it was.
-- Section 5 and section 6, step 4, as written, on the rehearsal's Postgres and MinIO, with
-  three dumps named like the old server's nightly ones (2026-09-25 to 2026-10-09):
-  - the copy to `kept/` printed `copy confirmed`, and a second run nested nothing;
-  - the restore from the kept copy onto a new volume waited for the real server and
-    exited 0, and a truncated dump failed and was kept;
-  - `backup-db.sh`, unchanged, then pruned the three top-level dumps and left `kept/`
-    whole.
+  container was left as it was, and `caddy` stayed created but not started. Once the boot
+  finished and the real tag was pinned again, `up -d --wait` started `caddy` and left `web`
+  as it was.
+- Section 8. Restoring the step-4 backup over the migrated database failed with 40 errors.
+  Eight tables could not be dropped (`applications`, `payments`, `programs`,
+  `canonical_programs`, `institutions`, `intakes`, `profiles` and `program_fees`), and the
+  result mixed both states. The block of section 8 restored into the emptied database with
+  every table's row count equal to the backup's source, and `web`'s next start applied the
+  38 scripts again. Since then the block names the beat profile in its `stop` and records
+  `restore ok` instead of shredding the local copy itself.
+- On a scratch restore whose legacy labels match an institution, programme and intake (F1
+  round 1, not this rehearsal's data), the first boot's `2026_06_08_01` linking script
+  moved the linked submitted row's `updated_at` to the boot time and gave it a tracking
+  code. On this rehearsal's data section 5's count for it was 0 and 0.
 
-  The first version of the copy, a recursive copy with `--include` filters, nested a second
-  run under `kept/kept/`, so section 5 copies the dumps one by one.
+**Left for the owner:**
 
-**Checked after the second review (2026-11-29), on the same machine:**
-
-- Section 5's copy block printed `copy confirmed` for three dumps and nested nothing on a
-  second run. It printed `copy NOT confirmed` for a mistyped bucket name, a wrong secret
-  key and an empty bucket, and named the dump whose kept copy had been deleted.
-- The restore with `--single-transaction`: a Neon-shaped dump restored onto a new volume,
-  and a truncated dump failed and left every table's row count as it was.
-- Celery beat on a Neon-shaped restore with synthetic rows for every group that section 5
-  counts. The counts matched the rows. After the first boot (38 scripts), each task in the
-  table of section 6 was run once by hand:
-  - the email sweep queued the four `pending`, `processing` and `retrying` rows;
-  - the payment poll expired the 30-day-old pending payment and asked the payment stand-in
-    nothing;
-  - the past interview was marked completed;
-  - both overdue conditions expired, and one application was rejected; the other still had
-    a condition under review;
-  - two drafts expired. The draft that the backfill completed had a new `updated_at` and
-    was left, and the draft without canonical ids was skipped;
-  - one enrollment expired, one waitlisted application was carried to the next intake, and
-    one deferred-payment reminder was sent;
-  - nine notifications and nine emails were queued in all. With `ZOHO_SMTP_USERNAME` and
-    `RESEND_API_KEY` empty, a queued email ended `failed` after three attempts.
-- Section 6's beat commands, on a scratch compose project: `stop beat` stopped only beat,
-  also with the placeholder image names in `.env`. A later `up` started it again. After an
-  email setting was put back, `up -d` recreated `web` and `beat` and started beat.
-- Section 8. Restoring the step-4 backup over the migrated database, as round 2's runbook
-  said, failed with 40 errors. Eight tables could not be dropped: `applications`,
-  `payments`, `programs`, `canonical_programs`, `institutions`, `intakes`, `profiles` and
-  `program_fees`. The result mixed both states. `migration_history` and the conditions were
-  back to the backup, while `applications` and `payments` kept what the boot and the tasks
-  had written, and the two tables the boot created were still there. The new block restored
-  into the emptied database with every table's row count equal to the backup's source, and
-  `web`'s next start applied the 38 scripts again. A `--single-transaction` restore over a
-  migrated database stopped at its first error and changed nothing.
-
-**Left for the owner:** the tenant white-label domains the Caddyfile does not serve
-(section 2), and the CSP that names the API origin literally (section 2). Also:
-
-- What Celery beat does with the deadlines that passed while production was offline
-  (section 6, "Celery beat on the restored data").
-- Whether `CORS_ALLOWED_ORIGINS` keeps the jobs origin while jobs-ops is frozen (section 4).
-- The backfill that moves `updated_at` on the legacy rows it quarantines (section 5).
+- On the Neon path only, the first boot runs `2026_06_08_01_multi_tenant_beanola_admissions.sql`,
+  which moves `updated_at` and adds a tracking code on the rows it links (section 5). It is
+  open: count the rows before the boot, and decide before booting on a Neon copy.
+- The tenant white-label domains the Caddyfile does not serve (section 2).
 - The rollback that has nothing to return to on a first deploy (section 6).
 - The Django operational admin (`/beanola-admin-panel/`): it needs Django's own tables,
   which a Neon copy does not have, so it cannot sign anyone in.
+- Spec A task 6 itself (6.1 to 6.5) runs against the new server, not against a rehearsal.
