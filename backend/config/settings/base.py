@@ -183,8 +183,18 @@ CELERY_TIMEZONE = "UTC"
 # Celery Beat — periodic task schedule
 from celery.schedules import crontab  # noqa: E402
 
-# Store the beat schedule file in /tmp so the non-root container user can write it
-CELERY_BEAT_SCHEDULE_FILENAME = "/tmp/celerybeat-schedule"
+# Beat keeps its schedule in memory, so every start of a beat process begins
+# fresh, including `docker compose stop beat` followed by `start` on the same
+# container (finding W5-R3-1; decided 2026-11-30 under the owner's full approval,
+# fixall F1.2). Celery's persistent default stored each entry's last run time in
+# a file inside the container, and a restarted container then sent every task
+# whose time had passed at once. In Celery 5.6.3 `celery.beat:Scheduler` writes
+# no file (its `sync` is a no-op) and builds each entry with `last_run_at = now`.
+# Trade-off: after any restart an interval task waits one interval and a daily
+# task waits for its next time of day; a daily run missed while beat was down is
+# not caught up, which is safe because each lifecycle task processes every
+# overdue row on its next run. Pinned by tests/unit/test_beat_schedule_in_memory.py.
+CELERY_BEAT_SCHEDULER = "celery.beat:Scheduler"
 
 CELERY_BEAT_SCHEDULE = {
     "check-uptime": {
