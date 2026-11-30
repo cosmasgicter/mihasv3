@@ -192,7 +192,7 @@ Restore from one of two sources:
    docker compose -f docker-compose.prod.yml exec -T postgres \
      sh -c 'until pg_isready -q -h localhost -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done'
    if docker compose -f docker-compose.prod.yml exec -T postgres \
-        sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+        sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
         < restore.pgcustom; then
      shred -u restore.pgcustom && echo "restore ok"
    else
@@ -200,10 +200,10 @@ Restore from one of two sources:
    fi
    ```
 
-   `pg_restore` exits non-zero on any error. With `--single-transaction` it stops at the
-   first one and rolls everything back, so a failed restore leaves the database as it was:
-   empty, on a new volume. Do not go on to the first boot: fix the cause and run the restore
-   again. The copy under `kept/` stays either way.
+   `pg_restore` exits non-zero on any error, including a run that carries on and ends with
+   `errors ignored on restore: <n>`. On a failure, do not go on to the first boot: fix the
+   cause and run the restore again (`--clean --if-exists` drops what the failed run
+   created). The copy under `kept/` stays either way.
 
 2. **The Neon copy**, `deploy/RUNBOOK.md` section 3. Its 3c and 3d commands were corrected
    on 2026-11-29: `POSTGRES_USER` and `POSTGRES_DB` live in the container, not in the
@@ -502,40 +502,9 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
 ## 8. Rollback
 
 - A bad image: `deploy/RUNBOOK.md` section 7.
-- Bad data: go back to the backup taken in step 4 of section 6. Everything written after
-  it is lost. Restore it into an emptied database, never over the one the deploy has
-  migrated. The first boot adds foreign keys that the backup does not hold, on tables it
-  creates and on tables that already existed. `pg_restore --clean` drops only what its
-  archive holds, so it cannot drop a table that such a key points at. Over the migrated
-  database it fails part-way: it reloads some tables and leaves others as the boot and
-  beat left them (measured, section 9). Stop `web`, `celery` and `beat`, then empty the
-  database and restore it, from the step-4 copy under `kept/`:
-
-  ```bash
-  cd ~/mihas
-  docker compose -f docker-compose.prod.yml stop web celery beat
-  # the database is emptied only after the step-4 dump has downloaded
-  if aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/kept/<file> ./restore.pgcustom &&
-     docker compose -f docker-compose.prod.yml exec -T postgres \
-       sh -c 'dropdb --if-exists --force -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'; then
-    if docker compose -f docker-compose.prod.yml exec -T postgres \
-         sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-         < restore.pgcustom; then
-      shred -u restore.pgcustom && echo "restore ok"
-    else
-      echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
-    fi
-  else
-    echo "stopped before the restore: the download or emptying the database failed" >&2
-  fi
-  ```
-
-  A failed restore changes nothing (`--single-transaction`), so the database stays empty
-  until a run of the block succeeds. Before `web`, `celery` and `beat` start again, deal
-  with the cause. `web`'s next start applies every script that the backup's
-  `migration_history` lacks, as the first boot did, and beat acts on the restored deadlines
-  again (section 6, "Celery beat on the restored data"). Start them with
-  `docker compose -f docker-compose.prod.yml --env-file .env up -d --wait --wait-timeout 240`.
+- Bad data: restore the backup taken in step 4 of section 6, from its copy under `kept/`,
+  the way section 5 restores (checking `pg_restore`'s exit status), with `web`, `celery`
+  and `beat` stopped until it has finished.
 - Stop automatic deploys at any time with `gh workflow disable deploy.yml`.
 
 ## 9. Rehearsal record (2026-11-29)
