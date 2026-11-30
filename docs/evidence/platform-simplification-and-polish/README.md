@@ -185,6 +185,7 @@ Each fix and its cause. The first whole-tree run on the SQL-built database was e
 ## 6.7 Whole backend tree in CI (code side only)
 CI job `backend-full-tree`: `postgres:17` and `redis:7` services, `pytest -n 6 tests`, 30-minute timeout, dev lock installed. The task stays open: its first step ("confirm the four services run `postgres:17` after 6.2") depends on 6.2, the two consecutive green runs have not happened, and making it a required check on `main` is an operator step (**pending**, repository settings).
 - 2026-11-29 (finish run, W4): done and ticked. All five Postgres services in CI run `postgres:17`. Two consecutive whole-tree runs on `postgres:17` 17.12 on this device at `efe640277`: 5637 passed, 0 failed each (CI is informational by owner direction). Postgres 17 is the canonical backend gate from now on. The required check on `main` is still an operator step (**pending**).
+- 2026-11-30 (finish run, W6): the required check is waived, decided 2026-11-21 under the owner's full approval, as for Spec A task 4.5 and task 22.5: the owner pushes directly to `main` and tests on this device, and `main` has no branch protection. The operator step was not done; the two **pending** notes above are superseded (`tasks.md` 6.7).
 ## 7.1 Replace the hardcoded readiness in the metadata endpoint
 - `GET /api/v1/meta/platform/` no longer returns `status: "production_ready"`; it returns `features: {jobs_ops: settings.ENABLE_JOBS_OPS_ROUTES}`. The `Cache-Control` header is unchanged (kept as the task says). `PlatformMetaSerializer` gained `PlatformMetaFeaturesSerializer`.
 - OpenAPI: `openapi.v1.baseline.yaml` and `openapi.v2.candidate.yaml` and `apps/admissions/src/generated/api.d.ts` were edited by hand for `PlatformMeta` only (`status` removed, `features` and `PlatformMetaFeatures` added). A full `manage.py spectacular` regeneration was tried first and produced about 10,000 unrelated lines in the v1 baseline (it had drifted before this spec) plus unrelated `int64` and field changes in the candidate and the types, so those were restored; regenerating them whole is not this task. `lint_baseline.json` gained one warning (`jobs_ops` should be camelCase, the same class as the existing `api_version` entry) and its summary counts moved by one.
@@ -228,6 +229,7 @@ Each row of the critique's §6 table, re-read at this commit:
 - **Waiting for a live production host (D14):** 6.8, 16.1, 16.2. **Operator-gated:** 6.1 (Neon capture), 6.7 and 22.5 (required checks), 11.2 hand-over.
 - Open from earlier groups, unchanged: 2 (operator steps), 6.1, 6.2, 6.4, 6.5, 6.6, 6.7.
   - 2026-11-29 (finish run, W4): 6.1, 6.2, 6.4, 6.5, 6.6 and 6.7 are done. Still open: 6.8 (D14) and therefore heading 6; the required check on `backend-full-tree` (operator step).
+  - 2026-11-30 (finish run, W6): the required checks for 6.7 and 22.5 are waived, decided 2026-11-21 under the owner's full approval. Still open: 6.8 (D14) and therefore heading 6.
 
 ## G4: tasks 11, 12, 13 (local stack, jobs-ops freeze, demo views)
 
@@ -360,6 +362,7 @@ Run with a fresh harness stack per comparison (the admin queue's row positions d
 - First run: 946 entries, each with a reason and an `impeccable/`, `axe/` or `measure/` prefix. `rendered-design-gate` added to `student-journey-gate.yml` (45 min, no `continue-on-error`, `impeccable@2.1.9` with `PUPPETEER_SKIP_DOWNLOAD=1`, Chromium via `bunx playwright install`, relevance prefix `scripts/rendered-`, artefact upload). No new third-party action.
 - Test changed: `test_journey_gate_configuration_sjr.py` asserted exactly one job; it now expects both and covers the new prefix. Assertion of the first job is unchanged.
 - OPERATOR STEP PENDING: after two green runs on `main`, make `rendered-design-gate` a required check. Task left open for that reason.
+- 2026-11-21 (finish run, W2; recorded here 2026-11-30, W6): 22.5 is ticked. The gate runs in one pinned browser image everywhere and passes there; the required-check wiring is waived, decided 2026-11-21 under the owner's full approval, so the operator step above was not done (`tasks.md` 22.5).
 ### 23.1 Status-tone map (R18.2, 18.1): 73ae7a356 (see 0e08bfdca, e13ee0b8b)
 - `lib/statusTone.ts`; `StatusPill`, `StatusBadge` and `Alert` adopt it (StatusPill colours and icons unchanged; Alert's tone text on 5% tints becomes `text-foreground` on 10% tints, icon keeps the base colour). The "admin chips and student document rows" use `StatusBadge`.
 - Tests changed: `productDesignDeFluff` (primitives now read the tone classes from the map; same fill/border/label rule), the Alert colour-consistency property test (reads the tone map).
