@@ -188,6 +188,9 @@ Trigger the pipeline so images exist in GHCR, then start the stack:
 1. Push to `main` (or GitHub → Actions → **Deploy** → Run workflow). This
    builds + pushes images and writes `BACKEND_IMAGE`/`FRONTEND_IMAGE` into the
    box's `.env`, then runs `compose up -d`.
+   On a new server after the outage that `up` creates no beat container: beat is behind
+   the compose profile `beat`, which `.env` turns on (`COMPOSE_PROFILES=beat`) only after
+   `manage.py outage_recovery --apply` (`docs/runbooks/new-server-deploy.md`, section 6).
 2. Verify on the box **before** DNS points here (use `--resolve` to bypass DNS):
 
 ```bash

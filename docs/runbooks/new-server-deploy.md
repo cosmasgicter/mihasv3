@@ -1,17 +1,25 @@
 # New-server deploy
 
 This runbook takes a new server from nothing to serving the platform: server, DNS,
-GitHub settings, the environment file, the data, the first deploy and the checks after it.
+GitHub settings, the environment file, the data, the first boot after the outage and the
+checks after it.
 
-**Status on 2026-11-29.** Production has been offline since about 2026-10-09, and the old
+**Status on 2026-11-30.** Production has been offline since about 2026-10-09, and the old
 single-host stack is not coming back (decision D14). The Deploy workflow
 (`.github/workflows/deploy.yml`) is disabled (`disabled_manually`) until a new server
 exists, and the GitHub `production` environment has no protection rules. Nothing deploys
 until step 6 of section 6 re-enables it.
 
-Every procedure here was rehearsed on 2026-11-29 on a development machine: the production
-compose file and Caddyfile, and images built exactly as the workflow builds them. Section 9
-says what the rehearsal proved and where it differs from a real server.
+**The first boot after the outage** follows an order decided on 2026-11-30 under the
+owner's full approval: students must not lose deadlines that passed while the platform was
+offline, and nothing may expire a payment that may have succeeded. In short: restore,
+read-only counts, boot web and the worker only (no beat container, outbound email held),
+`outage_recovery` dry run, share its counts with the schools, `--apply`, lift the email
+hold, start beat. Section 6 has the commands.
+
+Every procedure here was rehearsed on a development machine with the production compose
+file and Caddyfile and images built exactly as the workflow builds them. Section 9 says what
+the rehearsal proved and where it differs from a real server.
 
 Placeholders stand for values the owner supplies. None of them belongs in the repository:
 
@@ -32,7 +40,7 @@ Placeholders stand for values the owner supplies. None of them belongs in the re
   logs. The deploy stops before pulling when the root file system is 85% full
   (`deploy/disk_gate.sh`; `DISK_THRESHOLD`, clamped to 50-95).
 - Docker Engine with the Compose v2 plugin. The deploy uses `docker compose up -d --wait`
-  when it exists.
+  when it exists. Compose profiles (Compose v2) keep beat off at the first boot.
 - A stable public address, because DNS points at it.
 - Inbound: 22 for SSH (ideally from the operator's address only), and 80 and 443 from
   anywhere. Nothing else: Postgres and Redis never get a host port.
@@ -50,17 +58,21 @@ hardening.
   server. Lower their TTL a day ahead (`deploy/RUNBOOK.md` section 5).
 - Caddy gets its certificates only once DNS points at the server and ports 80 and 443 are
   open. Until then, check the stack with `curl -k --resolve` (`deploy/RUNBOOK.md` section 4).
-- `apps/admissions/Caddyfile` serves exactly those three names. A tenant's white-label
-  domain (an `active` `InstitutionDomain`) has no site there, so pointing such a domain at
-  the server does not serve it. It needs a site block first; that is an owner decision and
-  is not covered here.
-- Keep the current host names if you can. Other names also need:
-  - the `VITE_API_BASE_URL`, `VITE_APP_BASE_URL` and `VITE_SITE_URL` variables;
-  - the `connect-src` of both CSP headers in `apps/admissions/Caddyfile`, which name the
-    API origin literally;
+- `apps/admissions/Caddyfile` takes every host name from the environment file (Caddy's
+  `{$VAR}`): its three site addresses from `APP_HOST`, `API_HOST` and `JOBS_HOST`, and the
+  API origin that both Content-Security-Policy headers allow in `connect-src` from
+  `https://{$API_HOST}`. So a host-name change needs no Caddyfile change.
+- Tenant white-label domains are out of scope. The Caddyfile serves exactly those three
+  sites, so a tenant's domain (an `active` `InstitutionDomain`) pointed at the server is not
+  served. Serving one needs a site block and its own certificate, which this runbook does
+  not cover.
+- Keep the current host names if you can. Other names need, together:
+  - `APP_HOST`, `API_HOST` and `JOBS_HOST` in `.env`;
   - `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS`, plus `SHARED_PORTAL_HOSTS`,
     `AUTH_COOKIE_DOMAIN`, `FRONTEND_URL` and `HEALTH_CHECK_URL`, whose production defaults
-    name the current domain.
+    name the current domain;
+  - the `VITE_API_BASE_URL`, `VITE_APP_BASE_URL` and `VITE_SITE_URL` repository variables,
+    which are baked into the SPA, so the next deploy builds them in.
 
 ## 3. GitHub settings (the owner)
 
@@ -80,7 +92,8 @@ API origin), `VITE_APP_BASE_URL` and `VITE_SITE_URL` (the app origin),
 `VITE_GLITCHTIP_DSN` (the production build refuses to run without one),
 `VITE_LENCO_PUBLIC_KEY` and `VITE_LENCO_WIDGET_URL`. `DISK_THRESHOLD` is optional. The
 workflow also passes `VITE_SIGN_IN_URL`, for which no variable exists, so the build gets
-an empty value, as it always has.
+an empty value, as it always has. It does not pass `VITE_JOBS_OPS_ENABLED`, so the jobs-ops
+site is built with jobs-ops off (section 4).
 
 The `production` environment has no protection rules now. Add required reviewers to it
 if deploys should wait for an approval.
@@ -95,9 +108,10 @@ lists every name the stack reads:
 |---|---|
 | The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` (`DATABASE_URL` and `REDIS_URL` come from the compose file, next row) |
 | Set by the compose file for `web`, `celery` and `beat` | `DJANGO_SETTINGS_MODULE` (`config.settings.prod`), `DATABASE_URL` (from `POSTGRES_*`), `DB_SSL_REQUIRE`, `REDIS_URL`, `CELERY_BROKER_URL`, `APP_VERSION`. The compose file's value wins over a line in `.env`, so the template's `DJANGO_SETTINGS_MODULE` line changes nothing. `APP_VERSION` works the other way: compose reads it from `.env` (`${APP_VERSION:-dev}`), and the deploy writes the commit's tag there on every run |
-| Edge and images | `ADMIN_EMAIL` (the certificate account), `APP_HOST`, `API_HOST`, `JOBS_HOST`, `BACKEND_IMAGE`, `FRONTEND_IMAGE` (the deploy pins both to the commit's 12-character tag) |
+| Edge and images | `ADMIN_EMAIL` (the certificate account), `APP_HOST`, `API_HOST`, `JOBS_HOST` (the Caddyfile's three sites and the CSP's API origin, section 2), `BACKEND_IMAGE`, `FRONTEND_IMAGE` (the deploy pins both to the commit's 12-character tag) |
 | Database container | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` |
 | Email | `ZOHO_SMTP_HOST`, `ZOHO_SMTP_PORT` (the backend always uses implicit TLS, so 465), `ZOHO_SMTP_USERNAME` (empty turns SMTP off), `ZOHO_SMTP_PASSWORD`, `ZOHO_FROM_EMAIL`, `RESEND_API_KEY` (the fallback; empty turns it off), `EMAIL_FROM`, `ERROR_ALERT_EMAIL` |
+| The first boot after an outage (section 6) | `OUTBOUND_EMAIL_HOLD`: `true` for the first boot, empty from step 10 of section 6 on. While it is on, the platform sends no email and leaves every queued message as it is (`pending` stays `pending`, a retry keeps its count); off by default, and production does not force it. `COMPOSE_PROFILES`: absent for the first boot, so compose creates no beat container; `COMPOSE_PROFILES=beat` from step 11 on, for good, so every deploy recreates beat with the new image |
 | Payments | `LENCO_API_BASE_URL`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`; optional: `LENCO_SANDBOX`, `LENCO_WEBHOOK_ALLOWED_IPS`, `LENCO_MTN_PREFIXES`, `LENCO_AIRTEL_PREFIXES`, `PAYMENT_PROVIDER_FEE_PERCENT`, `PAYMENT_PROVIDER_FEE_FIXED`, `PAYMENT_PROVIDER_FEE_CAP`, `PAYMENT_PROVIDER_FEE_BEARER`, `PAYMENT_RECONCILE_MIN_AGE_SECONDS`, `FEE_QUOTE_SIGNING_KEY` (defaults to `SECRET_KEY`), `FEE_QUOTE_TTL_SECONDS`, `FEE_QUOTE_SIGNATURE_VERSION`. Never set `PAYMENT_DEV_BYPASS` |
 | Object storage | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`; optional: `S3_PUBLIC_ENDPOINT_URL` (leave it unset in production), `S3_SIGNED_URL_TTL_SECONDS` (10-3600, default 900) |
 | Error tracking and the AI gateway | `GLITCHTIP_DSN` (empty sends nothing), `AI_GATEWAY_API_KEY`, `AI_GATEWAY_BASE_URL`, `AI_MODEL_FAST`, `AI_MODEL_ANALYSIS`, `AI_MODEL_SMART` (jobs-ops only, whose routes are off unless `ENABLE_JOBS_OPS_ROUTES` is on) |
@@ -106,25 +120,19 @@ lists every name the stack reads:
 | Optional, with production defaults | `NUM_PROXIES` (1: Caddy is the only proxy), `TRUSTED_PROXY_CIDRS` (loopback and private ranges, which include the compose networks), `AUTH_COOKIE_DOMAIN`, `FRONTEND_URL`, `SHARED_PORTAL_HOSTS`, `CORS_ALLOWED_ORIGIN_REGEXES`, `ENABLE_JOBS_OPS_ROUTES` (off), `READ_ONLY_MODE`, `REQUEST_METRIC_SAMPLE_RATE`, `LOG_LEVEL`, `ENVIRONMENT` (the error tracker's environment label), `JTI_REDIS_URL`, `PUBLIC_TRACKING_RATE_LIMITS`, `DOCUMENT_EXTRACT_RATE_LIMITS` and `PAYMENT_HARDENING_RATE_LIMITS` (production forces both on), `WEB_CONCURRENCY` (2 in the image) |
 | In the template, not read by production | `CSRF_TRUSTED_ORIGINS`: only the harness and local settings read it. The API's CSRF check is the `X-CSRF-Token` header, and the Django admin is same-origin |
 
-`CORS_ALLOWED_ORIGINS` must list the app and API origins. The template also lists the jobs
-origin, as `prod.py`'s default does (added to the template on 2026-11-29). Whether to keep
-it is the owner's decision:
+`CORS_ALLOWED_ORIGINS` lists the app and API origins, and nothing else. The jobs-ops origin
+stays out while decision D1 freezes jobs-ops (decided 2026-11-30 under the owner's full
+approval, least privilege), and `prod.py`'s default leaves it out too:
 
-- **What listing it grants.** The list applies to every API path, with credentials allowed
-  and `X-CSRF-Token` among the exposed headers. The auth cookies (`Domain=.<domain>`,
-  `SameSite=None`) go with every request to the API, whichever site sends it. With the jobs
-  origin listed, a script on the jobs-ops site can read any API response for the signed-in
-  user, take a CSRF token from a response header and make state-changing calls: the same
-  reach as the admissions app. The jobs site's CSP allows inline scripts
-  (`script-src 'self' 'unsafe-inline'`), so a script injected there would have that reach.
-  Without the origin, such a script can still send requests with the cookies, but it cannot
-  read the answers or pass the CSRF check.
-- **What it is for.** While jobs-ops is frozen (decision D1, `ENABLE_JOBS_OPS_ROUTES` off),
-  the jobs-ops site needs only `GET /api/v1/meta/platform/` to show its "Jobs-ops is not
-  enabled" page. Without the origin it shows "Could not reach the backend" instead
-  (measured in the 2026-11-29 rehearsal).
-- Keep the origin, or leave it out until D1 is lifted and accept the error page. Allowing
-  the jobs origin on the metadata path only would need a code change.
+- A listed origin can make credentialed calls to every API path and read the answers,
+  CSRF token included: the same reach as the admissions app. The auth cookies
+  (`Domain=.<domain>`, `SameSite=None`) go with every request to the API, whichever site
+  sends it, and the jobs site's CSP allows inline scripts.
+- The jobs-ops site needs no API call while it is frozen. Its build has jobs-ops off unless
+  `VITE_JOBS_OPS_ENABLED=true` is passed at build time, which the deploy workflow does not
+  do, so it shows "Jobs-ops is not enabled" without calling the API and never shows "Could
+  not reach the backend". Listing the origin again is part of lifting D1, together with that
+  build setting and `ENABLE_JOBS_OPS_ROUTES`.
 
 ## 5. The data
 
@@ -132,19 +140,20 @@ The first boot needs a restored database: on an empty one, the backend stops wit
 `MIGRATION_HISTORY_NOT_EXTENDED` and serves nothing, by design.
 
 **First, keep the old server's dumps.** The old server's `backup-db.sh` put nightly
-`mihas-YYYYMMDD-HHMMSS.pgcustom` objects in `<BACKUP_BUCKET>`. They hold what production
-wrote until it went offline, and they may be the only copy of what it wrote after its own
-copy from Neon. Every run of `backup-db.sh` deletes each top-level `mihas-YYYYMMDD-*` object
-whose file-name date is more than `BACKUP_RETAIN_DAYS` (14) days old. The old server stopped
-writing around 2026-10-09, so the first backup on the new server (section 6, step 4) would
-delete every one of them.
+`mihas-YYYYMMDD-HHMMSS.pgcustom` objects at the top level of `<BACKUP_BUCKET>`. They hold
+what production wrote until it went offline, and they may be the only copy of what it wrote
+after its own copy from Neon. The new server's `backup-db.sh` writes its dumps under the
+bucket's `dumps/` prefix and prunes only its own dumps there
+(`dumps/mihas-YYYYMMDD-HHMMSS.pgcustom` older than `BACKUP_RETAIN_DAYS`): it never deletes a
+top-level dump, a `kept/` copy or anything else in the bucket. Copy the old dumps aside
+anyway, before anything runs `backup-db.sh` on the new server, so they survive a mistaken
+prune by hand or an old copy of the script.
 
 Set up the `r2` profile first: `bash ~/mihas/deploy/configure-r2-profile.sh`. It uses the
 storage key (`S3_ACCESS_KEY`, `S3_SECRET_KEY`), so that key needs access to the backup
-bucket. Then, before anything runs `backup-db.sh` on the new server, do one of these:
+bucket. Then do one of these:
 
-- **Copy them under a prefix** in the same bucket. The prune reads only top-level keys, so
-  nothing under `kept/` is ever deleted:
+- **Copy them under a prefix** in the same bucket:
 
   ```bash
   cd ~/mihas
@@ -176,12 +185,13 @@ bucket. Then, before anything runs `backup-db.sh` on the new server, do one of t
 - **Or give the new server its own bucket:** set `BACKUP_BUCKET` in the new `.env` to a
   bucket the old server never used (`configure-r2-profile.sh` creates it when the key is
   allowed to create buckets), and read the old dumps from the old bucket by its name.
-  Nothing on the new server prunes the old bucket.
 
-Restore from one of two sources:
+Restore from one of two sources. This is step 1 of the first-boot order.
 
 1. **A backup of the old server** (preferred, if one exists), from its kept copy (with a
-   bucket of its own, the new server reads the dump from the old bucket instead):
+   bucket of its own, the new server reads the dump from the old bucket instead). Run the
+   three blocks one at a time: the restore, the counts, and the clean-up, which deletes the
+   local copy only after a restore that printed `restore ok`:
 
    ```bash
    cd ~/mihas
@@ -194,10 +204,22 @@ Restore from one of two sources:
    if docker compose -f docker-compose.prod.yml exec -T postgres \
         sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
         < restore.pgcustom; then
-     shred -u restore.pgcustom && echo "restore ok"
+     echo "restore ok" && date -u +%FT%TZ > restore.ok
    else
-     echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
+     rm -f restore.ok; echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
    fi
+   ```
+
+   ```bash
+   # the tables and the application count, for the record (compare with what you expect)
+   docker compose -f docker-compose.prod.yml exec -T postgres \
+     sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"'
+   ```
+
+   ```bash
+   # only after "restore ok": the bucket keeps kept/<file>, so the local copy can go
+   if [ -f restore.ok ]; then shred -u restore.pgcustom && rm -f restore.ok && echo "local copy shredded"
+   else echo "local copy KEPT: no successful restore recorded" >&2; fi
    ```
 
    `pg_restore` exits non-zero on any error. With `--single-transaction` it stops at the
@@ -205,15 +227,37 @@ Restore from one of two sources:
    empty, on a new volume. Do not go on to the first boot: fix the cause and run the restore
    again. The copy under `kept/` stays either way.
 
-2. **The Neon copy**, `deploy/RUNBOOK.md` section 3. Its 3c and 3d commands were corrected
-   on 2026-11-29: `POSTGRES_USER` and `POSTGRES_DB` live in the container, not in the
-   operator's shell, so they are expanded inside the container. Neon is the authoring
-   database, not a copy of production: when its schema was captured on 2026-11-21, its
-   `migration_history` held 44 script names and none from June 2026 on, and whatever
-   production wrote after its own copy from Neon is not in it.
+2. **The Neon copy**, `deploy/RUNBOOK.md` section 3. Its 3c, 3d and 3e are three blocks: the
+   restore, the counts, and the clean-up, which shreds the dump only when the restored
+   application count equals the source's. Neon is the authoring database, not a copy of
+   production: when its schema was captured on 2026-11-21, its `migration_history` held 44
+   script names and none from June 2026 on, and whatever production wrote after its own
+   copy from Neon is not in it. On this path only, the first boot also runs
+   `2026_06_08_01_multi_tenant_beanola_admissions.sql`, which the old server had already
+   applied. Its label-matching `UPDATE applications` fires both `applications` triggers, so
+   every row it links gets `updated_at` set to the boot time (an issued slip's fingerprint
+   is retired, and the student prepares the slip again) and a submitted row without a
+   tracking code gets one (rehearsal, section 9). This is an open item: the script is not
+   changed, because editing a script recorded on the old server changes its recorded
+   checksum and many tests read it. Count the rows it will write before the first boot:
 
-Then run the read-only checks of Spec A task 6.1, before the first boot. Read-only means
-SELECT only:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   -- rows the June linking script will UPDATE at the first boot (Neon path only), and the
+   -- submitted ones among them without a tracking code
+   SELECT count(DISTINCT a.id) AS linked,
+          count(DISTINCT a.id) FILTER (WHERE a.status = 'submitted'
+            AND (a.public_tracking_code IS NULL OR a.public_tracking_code = '')) AS gets_a_tracking_code
+   FROM applications a, institutions i, programs p, intakes it
+   WHERE (lower(i.name) = lower(a.institution) OR lower(i.code) = lower(a.institution))
+     AND lower(p.name) = lower(a.program)
+     AND (p.institution_id = i.id OR p.institution_id IS NULL)
+     AND lower(it.name) = lower(a.intake);
+   SQL
+   ```
+
+Then run the read-only checks of Spec A task 6.1, before the first boot. This is step 2 of
+the first-boot order. Read-only means SELECT only:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
@@ -249,70 +293,74 @@ SQL
 ```
 
 `payments` may not exist on a very old copy; the last query then fails and the rest still
-run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
+run. Two first-boot scripts write legacy-shaped rows, and neither moves `updated_at` or
+adds a tracking code: the canonical-assignment backfill
+(`2026_07_16_02_canonical_assignment_backfill.sql`) fills in the canonical ids of a row it
+can resolve and quarantines a non-draft row it cannot, and the Spec A repair script fills
+NULL snapshots. Both turn the two `applications` triggers off for their writes, and only
+their writes (decided 2026-11-30 for the backfill; Spec A task 3.15 for the repair). On the
+Neon path, `2026_06_08_01` does move them, as above.
 
-- The canonical-assignment backfill (`2026_07_16_02_canonical_assignment_backfill.sql`)
-  fills in the canonical ids of a row it can resolve, and quarantines a non-draft row it
-  cannot. Both writes fire the `applications` triggers, so the row's `updated_at` moves (an
-  issued slip's fingerprint is retired) and a submitted row without a tracking code gets
-  one. The query above gives the number of non-draft rows this can touch.
-- The Spec A repair script fills NULL snapshots and leaves `updated_at` and the tracking
-  code alone.
-
-**Count what Celery beat will act on.** The first deploy starts beat within seconds, and
-beat applies every deadline that passed while production was offline: it expires,
-completes and rejects rows, and messages the students (section 6, "Celery beat on the
-restored data"). Count those rows now, read-only, and again just before the deploy if days
-pass. The owner decides what happens to them before step 6 of section 6.
+**Count what fell due during the outage**, read-only, for the record. Nothing acts on these
+rows yet: the first boot creates no beat container (section 6), and `outage_recovery` repairs
+what fell due inside the outage before beat starts. Its dry run (section 6, step 7) gives the
+counts the schools get; these are the picture before the boot:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
--- queued email: the sweep sends every row in these states, whatever its age
+-- queued email (the old server's): outage_recovery marks the stale ones not sent
 SELECT status, count(*) FROM email_queue WHERE status IN ('pending', 'processing', 'retrying') GROUP BY status;
--- pending payments older than 24 hours: expired without asking the payment provider
+-- pending payments older than 24 hours: the expiry sweep asks the provider about each one first
 SELECT count(*) FROM payments WHERE status = 'pending' AND created_at < now() - interval '24 hours';
--- interviews still scheduled whose time has passed: marked completed
+-- interviews still scheduled whose time has passed
 SELECT count(*) FROM application_interviews WHERE status = 'scheduled' AND scheduled_at < now();
--- conditions the student owes, past their deadline: expired; their applications may be rejected
+-- conditions the student owes, past their deadline
 SELECT count(*) AS conditions, count(DISTINCT application_id) AS applications FROM application_conditions
 WHERE status IN ('pending', 'changes_required') AND deadline < (now() AT TIME ZONE 'UTC')::date;
 -- drafts idle for 30 days or more, by whether they hold all four canonical ids
 SELECT num_nonnulls(institution_id, program_id, program_offering_id, intake_id) = 4 AS all_four_ids, count(*)
 FROM applications WHERE status = 'draft' AND updated_at < now() - interval '30 days' GROUP BY 1;
--- approved or conditionally approved past the enrollment confirmation deadline: enrollment_expired
+-- approved or conditionally approved past the enrollment confirmation deadline
 SELECT count(*) FROM applications WHERE status IN ('approved', 'conditionally_approved')
   AND enrollment_confirmation_deadline < (now() AT TIME ZONE 'UTC');
 -- the waitlist cascade runs only when this setting is "waitlist_cascade"
 SELECT value FROM settings WHERE key = 'multi_intake_policy';
 SELECT count(*) FROM applications a JOIN intakes i ON i.name = a.intake
 WHERE a.status = 'waitlisted' AND i.is_active AND i.end_date < (now() AT TIME ZONE 'UTC')::date;
--- deferred payments: a reminder each
+-- deferred payments: a reminder each once beat runs
 SELECT count(*) FROM applications WHERE payment_status = 'deferred' AND updated_at < now() - interval '3 days';
 SQL
 ```
 
-The draft count is an upper bound. The draft sweep skips a draft without all four
-canonical ids, and a draft that a first-boot script writes gets a new `updated_at`, which
-puts its expiry 30 days away. The canonical-assignment backfill writes every draft it
-completes. So at most the `all_four_ids = t` drafts expire. The waitlist count is an upper
-bound too: an application moves only when an active intake starts after its own ended.
+## 6. The first deploy: the first boot after the outage
 
-## 6. The first deploy
+Steps 3 and 6 to 11 below carry the decided first-boot order (restore, read-only counts,
+boot web and the worker only, dry run, share the counts, apply, lift the email hold, start
+beat). Run them in this order and do not skip one.
 
 1. Copy `deploy/docker-compose.prod.yml` and `deploy/disk_gate.sh` to `~/mihas` (the workflow
    copies them on every deploy; the first restore needs them earlier), and
    `deploy/backup-db.sh`, `deploy/configure-r2-profile.sh`, `deploy/setup-backup-cron.sh`
    and `deploy/setup-image-prune-cron.sh` as `deploy/RUNBOOK.md` section 6 says.
-2. Write `~/mihas/.env` (section 4).
-3. Keep the old server's dumps, restore the data and run the read-only checks (section 5).
+2. Write `~/mihas/.env` (section 4) with `OUTBOUND_EMAIL_HOLD=true` and **no**
+   `COMPOSE_PROFILES` line. Check both:
+
+   ```bash
+   cd ~/mihas
+   grep -c '^OUTBOUND_EMAIL_HOLD=true$' .env        # 1
+   grep -c '^COMPOSE_PROFILES=' .env                # 0
+   ```
+
+3. Keep the old server's dumps, restore the data (order step 1) and run the read-only checks
+   and counts (order step 2): section 5.
 4. **Take a backup before anything boots on the restored data,** and only once section 5's
-   copy is confirmed (or `BACKUP_BUCKET` names a new bucket): this run prunes every
-   top-level dump older than `BACKUP_RETAIN_DAYS`. Run `~/mihas/backup-db.sh` (the `r2`
-   profile was set up in section 5). It prints `backup ok: <file>`, and a
-   `pruned old backup: <file>` line for each old dump it deleted. Confirm the new object
-   with `aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/`. This copy is the one to return to.
-   The prune deletes it after `BACKUP_RETAIN_DAYS` like any other, so keep a copy as well:
-   `aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/<file> s3://<BACKUP_BUCKET>/kept/<file>`.
+   copy is confirmed (or `BACKUP_BUCKET` names a new bucket). Run `~/mihas/backup-db.sh` (the
+   `r2` profile was set up in section 5). It prints `backup ok: dumps/<file>`. It prunes only
+   its own older dumps under `dumps/`, so on a new server it prints no `pruned` line. Confirm
+   the new object with `aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/dumps/`. This copy is
+   the one to return to (section 8). The prune deletes it after `BACKUP_RETAIN_DAYS` like
+   any other of its own dumps, so keep a copy as well:
+   `aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/dumps/<file> s3://<BACKUP_BUCKET>/kept/<file>`.
 5. Choose the moment: the deploy in step 6 is the first boot on the restored data, so run
    it before traffic, after the restore and before DNS points at the server, or in a
    maintenance window. The boot applies every script in `backend/scripts/` whose name the
@@ -323,148 +371,212 @@ bound too: an application moves only when an active intake starts after its own 
      alters under an ACCESS EXCLUSIVE lock, in one transaction with a lock timeout;
    - `2026_11_22_02_fk_covering_indexes.sql`, plain `CREATE INDEX IF NOT EXISTS`, which
      blocks writes to each table while its index builds.
-
-   Running before traffic does not hold back Celery beat. Before step 6, the owner decides
-   what beat does with the deadlines that passed while production was offline (section 5
-   counted them), and the decision is recorded: accept, move the deadlines first, or keep
-   beat and outbound email off until decided. "Celery beat on the restored data", after
-   this list, says what each task does and when, and how to carry out each choice.
-6. Re-enable Deploy and start it (the owner, or with the owner's go-ahead):
+6. **Boot web and the worker only** (order step 3): re-enable Deploy and start it (the owner,
+   or with the owner's go-ahead):
 
    ```bash
    gh workflow enable deploy.yml
    gh workflow run deploy.yml --ref main
    ```
 
-   Enabling it re-arms the automatic trigger: from then on every successful CI run on
-   `main` deploys. The `build-and-push` job builds both images and pushes the commit's tag
-   and `latest`. The `deploy` job copies the compose file and the disk gate, logs in to
-   GHCR, checks the disk, pins the two image tags in `.env`, pulls, and runs
-   `docker compose up -d --wait --wait-timeout 240` with a rollback trap.
-7. If that run fails:
-   - Turn automatic deploys off again with `gh workflow disable deploy.yml`, and investigate
-     before anything else (Spec A task 6.2). The job log holds `docker compose ps` and the
-     last lines of the service logs, printed by the rollback trap.
-   - On a first deploy the rollback trap has nothing to roll back to. It writes the
-     template's placeholder image names (`…/OWNER/REPO-backend:latest` and the frontend
-     one) back into `.env`, and its own `up` then fails on them
-     (`invalid reference format`, because of the upper case) before it changes any
-     container. So the failed run's containers are still there, and every `docker compose`
-     command that creates a container fails until `.env` names real images again. The trap
-     never touches the database (no `down`, no `-v`).
-   - If the boot needed longer than the 240-second wait (more data than the rehearsal),
-     `web` is still running its boot: a failing health check does not stop it, and `caddy`
-     stays created but not started. Follow it with
-     `docker compose -f docker-compose.prod.yml logs -f web` until it prints
-     `Applied <n> migration(s) successfully.`, the drift check passes and Uvicorn starts.
-     Do not start a second `apply_sql_migrations` beside it: the command takes no lock, so
-     two runners would apply the same scripts at once. When the boot is done, complete the
-     deploy in one of two ways. Run the workflow again (enable it, then
-     `gh workflow run deploy.yml --ref main`), which pins its commit's tag again. Or set
-     `BACKEND_IMAGE` and `FRONTEND_IMAGE` in `.env` to the failed run's tag (`docker ps`
-     shows the backend image of `mihas-web-1`; the frontend image has the same tag) and run
-     `docker compose -f docker-compose.prod.yml --env-file .env up -d --wait --wait-timeout 240`.
-     The migrations are applied by then, so `web` has nothing left to apply, and `caddy`
-     starts once `web` is healthy.
-   - If the boot failed with an error instead, `web` exits, restarts
-     (`restart: unless-stopped`) and runs the sweep again on every start. Most scripts run
-     in one transaction each, so a failed or interrupted one leaves nothing behind. A script
-     that contains `CREATE INDEX CONCURRENTLY` runs statement by statement in autocommit
-     instead; three of the rehearsal's 38 first-boot scripts do:
-     `2026_06_25_01_multi_tenant_fk_index_backfill.sql`,
-     `2026_06_25_02_jobs_ops_scaffold_tables.sql` and
-     `perf_idx_applications_status_submitted_at.sql`. An interrupted one keeps what it built
-     and can leave an invalid index. Its statements are all `IF NOT EXISTS`, so a retry
-     converges, possibly over two runs: a run that finds an invalid index drops it and
-     fails, and the next run builds it.
-8. Run the post-deploy checks (section 7), point DNS at the server if it does not yet
-   (`deploy/RUNBOOK.md` section 5), and install the backup and image-prune crons
-   (`deploy/RUNBOOK.md` section 6).
+   The `build-and-push` job builds both images and pushes the commit's tag and `latest`.
+   The `deploy` job copies the compose file and the disk gate, logs in to GHCR, checks the
+   disk, pins the two image tags in `.env`, pulls, and runs
+   `docker compose up -d --wait --wait-timeout 240` with a rollback trap. That `up` creates
+   caddy, web, celery, postgres and redis. It creates **no beat container**: beat carries the
+   compose profile `beat` (`deploy/docker-compose.prod.yml`), and `.env` does not turn it on.
+   Check it, and check the hold, on the server:
 
-### Celery beat on the restored data
+   ```bash
+   cd ~/mihas
+   docker compose -f docker-compose.prod.yml ps -a --format '{{.Service}} {{.State}}'   # no beat line
+   docker ps -a --filter name=beat --format '{{.Names}}'                                 # prints nothing
+   docker compose -f docker-compose.prod.yml exec -T web python manage.py shell -c \
+     "from django.conf import settings; print('OUTBOUND_EMAIL_HOLD', settings.OUTBOUND_EMAIL_HOLD)"   # True
+   ```
 
-`celery` and `beat` wait only for Postgres and Redis to be healthy, so the deploy's `up`
-starts them a few seconds in, while `web` is still applying the scripts. They need neither
-DNS nor traffic. Beat's schedule (`CELERY_BEAT_SCHEDULE` in
-`backend/config/settings/base.py`) starts afresh in every new container: an interval task
-first runs one interval after beat starts, and a daily task at its next time of day (UTC).
-On data that is weeks old, these tasks act on the backlog that section 5 counted:
+   Enabling Deploy re-arms the automatic trigger: from then on every successful CI run on
+   `main` deploys. A deploy during steps 7 to 10 is harmless: it recreates the services whose
+   image or settings changed, creates no beat and keeps the hold. If that run fails, see
+   "When the first deploy fails" below.
+7. **Dry run** (order step 4), inside `web`:
 
-| First run | Task | What it does to the restored rows |
-|---|---|---|
-| 2 minutes after beat starts, then every 2 | `process_pending_emails_task` | sends the queued email (`pending`, `processing` and `retrying` rows), up to 100 a run, whatever its age. A `processing` row may have been sent by the old server after its last dump, and is then sent twice |
-| 10 minutes, then every 10 | `poll_pending_payments_task` | marks payments `pending` for more than 24 hours `expired`, 50 a run, without asking the payment provider (it verifies only payments 5 minutes to 24 hours old), and tells each student. No webhook can settle an expired payment afterwards; only a super-admin correction can (`POST /api/v1/payments/{id}/correct/`) |
-| 2 hours, then every 2 | `interview_auto_complete_task` | marks every `scheduled` interview whose time has passed `completed`, 500 a run, including interviews that never took place |
-| 05:00 daily | `condition_expiry_task` | expires conditions the student owes (`pending`, `changes_required`) whose deadline has passed, 50 a run, and notifies and emails the student. An application whose conditions are then all settled, one of them expired, is `rejected` and the student is told |
-| 06:00 daily | `draft_expiry_reminder_task` | expires drafts idle for 30 days, 50 a run, and emails each student that the draft expired "after 30 days of inactivity" |
-| 09:00 daily | `enrollment_confirmation_expiry_task` | moves approved and conditionally approved applications past `enrollment_confirmation_deadline` to `enrollment_expired`, 50 a run, releases the seat, tells the student and promotes the next waitlisted application |
-| 10:00 daily | `waitlist_cascade_task` | only when the `multi_intake_policy` setting is `waitlist_cascade`: creates a draft in the next intake for each waitlisted application whose intake has ended, and emails the student |
-| 11:00 daily | `deferred_payment_reminder_task` | reminds up to 50 students with a deferred payment |
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T web python manage.py outage_recovery
+   ```
 
-`expired`, `rejected` and `enrollment_expired` have no outbound transition
-(`ALLOWED_TRANSITIONS` in `backend/apps/applications/services.py`). The step-4 backup can
-bring the rows back (section 8), but not the messages. The other tasks do their usual work:
-reminders for deadlines still ahead, the staff SLA reminders at 07:00 and 08:00 (the second
-also emails `ERROR_ALERT_EMAIL`), the clean-ups, the intake manager and the broker-outage
-sweeps. The uptime check emails `ERROR_ALERT_EMAIL` once while `HEALTH_CHECK_URL` does not
-reach the new server, which is the case until DNS points at it, and once more when it does.
+   It writes nothing. It prints the window, the count of each category it repairs or
+   reports, and the exact `--apply` command for that window:
+   - **outage start**: by default the newest activity before the latest gap of 72 hours or
+     more in the activity columns (audit, sign-in, session, email, notification, status
+     history, payment and application timestamps), with the column it came from and when
+     activity resumed. The new server's own activity, an operator's sign-in or a student's
+     registration, is after that gap, so it never moves the start. Check that the start is
+     when the old server stopped (around 2026-10-09 on the old server's data; the Neon
+     copy's newest activity on that path) and that "activity resumed at" is the new server's
+     first activity. If it is not, pass `--outage-start` yourself and run the dry run again;
+   - **first boot**: the end of the window, which is the moment `--apply` runs (beat does not
+     run before it, so a deadline that falls due between the boot and `--apply` is repaired
+     like one that fell due during the outage);
+   - **condition and enrolment-confirmation deadlines** that fell due inside the window: moved
+     to the first boot plus the grace days (14);
+   - **drafts** last active inside the window: their 30-day expiry counts from the first boot;
+   - **interviews** whose time passed inside the window: left `scheduled` and never
+     auto-completed; staff reschedule them (the status vocabulary has no "needs rescheduling"
+     value);
+   - **queued emails** the old server queued, older than the stale-email days (7) at the
+     first boot: marked not sent with the reason "outage", never sent. Mail queued after the
+     outage start is the new server's, held by the hold, and goes out after steps 10 and 11;
+   - **pending payments**: only counted. The expiry sweep asks the provider about each one
+     before it expires anything (below).
 
-Whatever the choice, list the pending payments before the first boot and check each one
-with the payment provider. A super admin then corrects any that the provider completed:
+   Choices the command makes, so the counts read right: a condition whose evidence is
+   already submitted is not moved (it waits on staff, not the student); a deadline on the
+   first boot's own day is not moved (it has not passed yet).
+8. **Share the counts with the schools** (order step 5), and agree the grace days if 14 does
+   not suit them; a different value goes into the command as `--grace-days`.
+9. **Apply** (order step 6): run the command the dry run printed, inside `web`, for example
 
-```bash
-docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-SELECT id, lenco_reference, created_at FROM payments WHERE status = 'pending' ORDER BY created_at;
-SQL
-```
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T web \
+     python manage.py outage_recovery --apply --outage-start <the start it printed> --grace-days 14 --stale-email-days 7
+   ```
 
-The owner's three choices, one of which is recorded before step 6:
-
-- **Accept.** Beat applies the platform's rules to every row counted, in the batches above,
-  and the students get the messages.
-- **Move the deadlines first.** A reviewed script gives the counted rows new deadlines. Prove
-  it on a scratch Postgres restored from the same dump, then apply it after the step-4
-  backup and before step 6, while beat is not running yet.
-- **Keep beat and outbound email off until decided.** The workflow starts every service,
-  beat included, so:
-  - Before step 6, leave `ZOHO_SMTP_USERNAME` and `RESEND_API_KEY` empty in `.env`
-    (section 4). Nothing is sent, and nothing is held: each message is tried three times
-    and then marked `failed`, and no task sends it again. Email is then off for every
-    user, so keep traffic away until it is back on.
-  - Start step 6 so that its `deploy` job runs between 11:15 and 02:00 UTC, when no daily
-    task is due.
-  - As soon as the run has ended, whether it succeeded or failed, stop beat on the server
-    and disable Deploy again:
+   `--apply` refuses to run without `--outage-start`, so the window it repairs is the one
+   whose counts the schools saw. It prints what it changed, records the window in the
+   `settings` row `outage_recovery`, and audits every change (ids and dates only). It never
+   moves `applications.updated_at` and adds no tracking code: its one `applications` write,
+   the enrolment deadline, runs with both triggers off. A second `--apply`, with or without
+   the flags, prints "already applied" and changes nothing. Draft expiry and interview
+   auto-completion read the recorded window from then on.
+10. **Lift the email hold** (order step 7): empty `OUTBOUND_EMAIL_HOLD` in `.env`, then
+    recreate `web` and `celery`, which read it only when they start:
 
     ```bash
-    docker compose -f docker-compose.prod.yml stop beat    # on the server, in ~/mihas
-    gh workflow disable deploy.yml
+    cd ~/mihas
+    sed -i 's/^OUTBOUND_EMAIL_HOLD=.*/OUTBOUND_EMAIL_HOLD=/' .env
+    docker compose -f docker-compose.prod.yml --env-file .env up -d --wait --wait-timeout 240 web celery
+    docker compose -f docker-compose.prod.yml exec -T web python manage.py shell -c \
+      "from django.conf import settings; print('OUTBOUND_EMAIL_HOLD', settings.OUTBOUND_EMAIL_HOLD)"   # False
     ```
 
-    The `stop` also works after a failed first deploy, when the rollback trap has written
-    the placeholder image names into `.env` (step 7). The payment poll first runs 10
-    minutes after beat starts, so stop beat before then. Until it is stopped, beat runs
-    only the email sweep (with email off, the rows it takes end as `failed`) and the
-    5-minute broker-outage sweeps. A stopped beat stays stopped when the server or Docker
-    restarts (`restart: unless-stopped`), but every `up` starts it again: the next deploy's,
-    the one that completes a failed first deploy (step 7) and the one after a rollback
-    (section 8). Stop it again after each, until the owner has decided.
-  - Once the owner has decided, put the email settings back in `.env` and run
-    `docker compose -f docker-compose.prod.yml --env-file .env up -d`, which recreates the
-    services whose settings changed and starts beat. Then re-enable Deploy.
+    Compose recreates both containers because their environment changed (`Recreate` in its
+    output). New mail goes out at once. Mail the hold kept queued goes out with the email
+    sweep, which beat runs every 2 minutes from step 11 on.
+11. **Start beat** (order step 8): add `COMPOSE_PROFILES=beat` to `.env`, and keep it there,
+    so that every later deploy recreates beat with the new image:
+
+    ```bash
+    cd ~/mihas
+    grep -q '^COMPOSE_PROFILES=' .env || echo 'COMPOSE_PROFILES=beat' >> .env
+    docker compose -f docker-compose.prod.yml --env-file .env up -d --wait beat
+    docker compose -f docker-compose.prod.yml logs beat | grep -E 'beat: Starting|Sending due task'
+    ```
+
+    Beat keeps its schedule in memory (`CELERY_BEAT_SCHEDULER = "celery.beat:Scheduler"`), so
+    every start of beat begins fresh, also a `docker compose stop beat` followed by `start`.
+    **The trade-off**, after the first start and after any restart: an interval task first
+    runs one interval after beat starts, and a daily task at its next time of day (UTC). A
+    daily run missed while beat was down is not caught up. That is safe, because each
+    lifecycle task processes every overdue row on its next run, and `outage_recovery` has
+    moved what fell due during the outage. On its first tick beat sends nothing.
+12. Run the post-deploy checks (section 7), point DNS at the server if it does not yet
+    (`deploy/RUNBOOK.md` section 5), and install the backup and image-prune crons
+    (`deploy/RUNBOOK.md` section 6).
+
+### What beat does once it runs
+
+| First run after beat starts | Task | What it does with the restored rows, after `outage_recovery` |
+|---|---|---|
+| 2 minutes, then every 2 | `process_pending_emails_task` | sends the queued email that is still `pending`, `processing` or `retrying`, up to 100 a run: the new server's mail held during the hold, and old-server mail younger than the stale-email days. Old mail `outage_recovery` marked not sent stays `failed` |
+| 10 minutes, then every 10 | `poll_pending_payments_task` | asks the provider about each payment pending for more than 24 hours, at most 5 a run, rotating through them, before it expires anything: successful becomes `successful`, failed becomes `failed`, an unreachable provider or a collection still pending leaves it `pending` (asked again after an hour), and only Lenco's own "no collection under this reference" answer (HTTP 404 with its documented JSON body) or a payment with no provider reference expires it. A 404 without that body counts as unreachable |
+| 2 hours, then every 2 | `interview_auto_complete_task` | marks `completed` a `scheduled` interview whose time has passed, except those scheduled inside the recorded outage window |
+| 05:00 daily | `condition_expiry_task` | expires conditions the student owes whose deadline has passed: those `outage_recovery` moved are due again only after the grace days |
+| 06:00 daily | `draft_expiry_reminder_task` | expires drafts idle for 30 days, counting the idle time of a draft last active inside the outage from the first boot |
+| 09:00 daily | `enrollment_confirmation_expiry_task` | moves approved and conditionally approved applications past `enrollment_confirmation_deadline` to `enrollment_expired`; the moved deadlines are first boot plus the grace days |
+| 10:00 daily | `waitlist_cascade_task` | only when the `multi_intake_policy` setting is `waitlist_cascade`: carries waitlisted applications whose intake has ended to the next intake |
+| 11:00 daily | `deferred_payment_reminder_task` | reminds up to 50 students with a deferred payment |
+
+A deadline that passed before the outage start was already due when the old server was
+running, and is processed the way the old server would have. `expired`, `rejected` and
+`enrollment_expired` have no outbound transition (`ALLOWED_TRANSITIONS` in
+`backend/apps/applications/services.py`). The other tasks do their usual work: reminders,
+the staff SLA reminders at 07:00 and 08:00 (the second also emails `ERROR_ALERT_EMAIL`), the
+clean-ups, the intake manager and the broker-outage sweeps. The uptime check emails
+`ERROR_ALERT_EMAIL` once while `HEALTH_CHECK_URL` does not reach the new server, which is the
+case until DNS points at it, and once more when it does.
+
+### Keeping beat off later, and two traps
+
+To keep beat off again (an incident, a later outage), remove it and take the profile out of
+`.env`, in that order:
+
+```bash
+cd ~/mihas
+docker compose -f docker-compose.prod.yml --env-file .env rm -sf beat
+sed -i '/^COMPOSE_PROFILES=/d' .env
+```
+
+- An `up` with the profile taken out of `.env` leaves a running beat as it is: compose does
+  not stop a service whose profile is no longer active. Remove beat with `rm -sf beat`.
+- A `down` without the profile active leaves the beat container in place. Run
+  `docker compose -f docker-compose.prod.yml --profile beat down` to take it down with the rest.
+
+`docker compose stop beat` followed by `start beat` is safe: the restarted beat begins with a
+fresh schedule and sends nothing on its first tick (section 9).
+
+### When the first deploy fails
+
+- Turn automatic deploys off again with `gh workflow disable deploy.yml`, and investigate
+  before anything else (Spec A task 6.2). The job log holds `docker compose ps` and the
+  last lines of the service logs, printed by the rollback trap.
+- On a first deploy the rollback trap has nothing to roll back to. It writes the
+  template's placeholder image names (`…/OWNER/REPO-backend:latest` and the frontend
+  one) back into `.env`, and its own `up` then fails on them
+  (`invalid reference format`, because of the upper case) before it changes any
+  container. So the failed run's containers are still there, and every `docker compose`
+  command that creates a container fails until `.env` names real images again. The trap
+  never touches the database (no `down`, no `-v`), and it creates no beat (the profile is
+  still off).
+- If the boot needed longer than the 240-second wait (more data than the rehearsal),
+  `web` is still running its boot: a failing health check does not stop it, and `caddy`
+  stays created but not started. Follow it with
+  `docker compose -f docker-compose.prod.yml logs -f web` until it prints
+  `Applied <n> migration(s) successfully.`, the drift check passes and Uvicorn starts.
+  Do not start a second `apply_sql_migrations` beside it: the command takes no lock, so
+  two runners would apply the same scripts at once. When the boot is done, complete the
+  deploy in one of two ways. Run the workflow again (enable it, then
+  `gh workflow run deploy.yml --ref main`), which pins its commit's tag again. Or set
+  `BACKEND_IMAGE` and `FRONTEND_IMAGE` in `.env` to the failed run's tag (`docker ps`
+  shows the backend image of `mihas-web-1`; the frontend image has the same tag) and run
+  `docker compose -f docker-compose.prod.yml --env-file .env up -d --wait --wait-timeout 240`.
+  The migrations are applied by then, so `web` has nothing left to apply, and `caddy`
+  starts once `web` is healthy. Then go on with step 7.
+- If the boot failed with an error instead, `web` exits, restarts
+  (`restart: unless-stopped`) and runs the sweep again on every start. Most scripts run
+  in one transaction each, so a failed or interrupted one leaves nothing behind. A script
+  that contains `CREATE INDEX CONCURRENTLY` runs statement by statement in autocommit
+  instead; three of the rehearsal's 38 first-boot scripts do:
+  `2026_06_25_01_multi_tenant_fk_index_backfill.sql`,
+  `2026_06_25_02_jobs_ops_scaffold_tables.sql` and
+  `perf_idx_applications_status_submitted_at.sql`. An interrupted one keeps what it built
+  and can leave an invalid index. Its statements are all `IF NOT EXISTS`, so a retry
+  converges, possibly over two runs: a run that finds an invalid index drops it and
+  fails, and the next run builds it.
 
 ## 7. Post-deploy checks (Spec A task 6)
 
 Task 6.1 (before the deploy) is section 5 (the kept dumps, the restore, the read-only
-checks and the beat counts), the backup of section 6, step 4, and the decision of step 5.
-After the deploy, from `~/mihas`:
+checks and the counts), the backup of section 6, step 4, and the moment of step 5. After
+the deploy, from `~/mihas`:
 
 ```bash
-docker compose -f docker-compose.prod.yml ps                       # web and the data stores healthy
+docker compose -f docker-compose.prod.yml ps                       # web and the data stores healthy; beat from step 11 on
 docker compose -f docker-compose.prod.yml logs web | grep -E 'applying:|already applied|No schema drift'
 docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 SELECT migration_name, applied_at FROM migration_history
 WHERE migration_name = '2026_11_02_01_repair_document_snapshot_presence.sql';
+SELECT value FROM settings WHERE key = 'outage_recovery';          -- the recorded window, after step 9
 SQL
 curl -fsS https://<API_HOST>/health/live/                          # {"success": true, "data": {"status": "ok"}}
 curl -fsS https://<API_HOST>/health/ready/                         # db and redis "ok"
@@ -478,42 +590,64 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
   of section 5 returns 0 and 0. A restart of `web` logs
   `All <n> migrations already applied. Nothing to do.`
 - The CORS preflight returns `access-control-allow-origin: https://<APP_HOST>` and
-  `access-control-allow-credentials: true`. From an origin that is not listed it returns
-  no `access-control-allow-origin` header.
+  `access-control-allow-credentials: true`. From an origin that is not listed, the jobs-ops
+  origin included, it returns no `access-control-allow-origin` header.
+- `https://<JOBS_HOST>/` shows "Jobs-ops is not enabled" and makes no API request.
 - Rate limits key on each client's own address only while `NUM_PROXIES` matches the proxies
   in front of the API: 1 with Caddy alone; with another proxy in front, 2, and that proxy's
   ranges in `TRUSTED_PROXY_CIDRS`.
-- Task 6.3, the journey once against production. The journey-gate specs ran against a
-  production-shaped edge in the rehearsal with these variables: `PLAYWRIGHT_BASE_URL` and
-  `JOURNEY_GATE_ORIGIN` (the app origin), `JOURNEY_GATE_API_ORIGIN` (the API origin as Node
-  reaches it), `HARNESS_HOST_RESOLVER_MAP` (host names mapped to loopback ports),
-  `HARNESS_EXTRA_STACK_HOSTS` (the names that map lists), `HARNESS_STORAGE_ORIGIN` and
-  `HARNESS_TENANT_ADMIN_PASSWORD`. `HARNESS_REDIS_CONTAINER` clears the rate-limit counters
-  between specs, which production must not do. A production run still needs a variant of
-  the spec, which does not exist yet:
-  - `HARNESS_HOST_RESOLVER_MAP` takes loopback targets only, so the server has to be
-    reached through a tunnel (`ssh -L <port>:localhost:443 <SERVER_USER>@<SERVER_HOST>`);
-  - the production storage host is outside the stack: the browser's resolver rule refuses
-    it and the outside-host gate fails on it;
-  - production signs links for 900 seconds, while the spec's steps assume 20. Task 6.3
-    replaces those steps with a 16-minute wait before reopening.
+- **Task 6.3, the journey once against production**, with the production variant of the
+  journey spec: `apps/admissions/tests/harness-e2e/journey-gate/student-journey-production.spec.ts`
+  and its own config, `apps/admissions/playwright.journey-production.config.ts`. It runs the
+  journey gate's steps against the production edge with production's settings: it checks
+  the link lifetime the server signs for (`JOURNEY_LINK_LIFETIME_SECONDS`, default 900) and
+  waits it out before it reopens a document (about 16 minutes), it reads documents from the
+  storage host outside the stack, and it resets no rate-limit counter. First agree with the
+  owner on a dedicated test institution with a programme and an intake, a staff account
+  that may approve there, and how the records the run creates are cleaned up (Spec A task
+  6.3). Then, from a checkout of the commit, in the pinned browser image the harness uses:
+
+  ```bash
+  cd apps/admissions
+  export JOURNEY_GATE_ORIGIN=https://<APP_HOST> JOURNEY_GATE_API_ORIGIN=https://<API_HOST>
+  export HARNESS_STORAGE_ORIGIN=https://<the storage host the API signs for>   # the R2 endpoint
+  # the names the browser may reach, through the system resolver, and that the gates accept
+  export HARNESS_HOST_RESOLVER_PASS=<APP_HOST>,<API_HOST>,<storage host>,pay.lenco.co
+  export HARNESS_EXTRA_STACK_HOSTS="$HARNESS_HOST_RESOLVER_PASS"
+  export JOURNEY_SCHOOL_NAME='<the test institution>' JOURNEY_INTAKE_OPTION='<its intake, as listed>'
+  export JOURNEY_PROGRAMME_OPTION='<its programme, as listed>' JOURNEY_APPLICATION_PREFIX=<its number prefix>
+  export JOURNEY_STAFF_EMAIL=<the staff account> JOURNEY_STAFF_PASSWORD=<its password, from a mode-600 file>
+  ./node_modules/.bin/playwright test -c playwright.journey-production.config.ts
+  ```
+
+  The run creates a student account (`gate.journey.<n>@<JOURNEY_EMAIL_DOMAIN>`, default
+  `example.com`), its application (submitted with the payment deferred, then approved by
+  the staff account), two uploaded documents and the slip and the acceptance letter in
+  storage, and the notifications, emails and audit rows those steps write. The console line
+  `[journey-production]` names the school and the address domain. The fixtures' gates all
+  apply: any console error, failed request, 429 or 5xx, unsigned storage URL or unlisted
+  host fails the run. TLS is verified; only a rehearsal behind a throwaway certificate
+  authority sets `JOURNEY_IGNORE_HTTPS_ERRORS=1`. Without the pass list, the browser can
+  reach a server only through a loopback map (`HARNESS_HOST_RESOLVER_MAP`) and an SSH
+  tunnel, and storage outside the stack not at all.
 - Task 6.4: the manual device checks. Task 6.5: close the spec.
 
 ## 8. Rollback
 
 - A bad image: `deploy/RUNBOOK.md` section 7.
 - Bad data: go back to the backup taken in step 4 of section 6. Everything written after
-  it is lost. Restore it into an emptied database, never over the one the deploy has
-  migrated. The first boot adds foreign keys that the backup does not hold, on tables it
-  creates and on tables that already existed. `pg_restore --clean` drops only what its
-  archive holds, so it cannot drop a table that such a key points at. Over the migrated
-  database it fails part-way: it reloads some tables and leaves others as the boot and
-  beat left them (measured, section 9). Stop `web`, `celery` and `beat`, then empty the
-  database and restore it, from the step-4 copy under `kept/`:
+  it is lost, the recorded `outage_recovery` window included. Restore it into an emptied
+  database, never over the one the deploy has migrated. The first boot adds foreign keys
+  that the backup does not hold, on tables it creates and on tables that already existed.
+  `pg_restore --clean` drops only what its archive holds, so it cannot drop a table that
+  such a key points at. Over the migrated database it fails part-way: it reloads some
+  tables and leaves others as the boot and beat left them (measured, section 9). Stop
+  `web`, `celery` and `beat`, then empty the database and restore it, from the step-4 copy
+  under `kept/`:
 
   ```bash
   cd ~/mihas
-  docker compose -f docker-compose.prod.yml stop web celery beat
+  docker compose -f docker-compose.prod.yml --profile beat stop web celery beat
   # the database is emptied only after the step-4 dump has downloaded
   if aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/kept/<file> ./restore.pgcustom &&
      docker compose -f docker-compose.prod.yml exec -T postgres \
@@ -521,9 +655,9 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
     if docker compose -f docker-compose.prod.yml exec -T postgres \
          sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
          < restore.pgcustom; then
-      shred -u restore.pgcustom && echo "restore ok"
+      echo "restore ok" && date -u +%FT%TZ > restore.ok
     else
-      echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
+      rm -f restore.ok; echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
     fi
   else
     echo "stopped before the restore: the download or emptying the database failed" >&2
@@ -531,14 +665,21 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
   ```
 
   A failed restore changes nothing (`--single-transaction`), so the database stays empty
-  until a run of the block succeeds. Before `web`, `celery` and `beat` start again, deal
-  with the cause. `web`'s next start applies every script that the backup's
-  `migration_history` lacks, as the first boot did, and beat acts on the restored deadlines
-  again (section 6, "Celery beat on the restored data"). Start them with
+  until a run of the block succeeds. Shred the local copy only after `restore ok`, as in
+  section 5. Before `web`, `celery` and `beat` start again, deal with the cause. The
+  restored data predates the recovery, so run the first boot's order again from section 6,
+  step 6: remove beat and the profile (`rm -sf beat`, then delete the `COMPOSE_PROFILES`
+  line), set `OUTBOUND_EMAIL_HOLD=true`, then start web and the worker with
   `docker compose -f docker-compose.prod.yml --env-file .env up -d --wait --wait-timeout 240`.
+  `web`'s start applies every script that the backup's `migration_history` lacks, as the
+  first boot did. Then the dry run, the counts, `--apply`, the hold and beat (steps 7 to 11).
 - Stop automatic deploys at any time with `gh workflow disable deploy.yml`.
 
 ## 9. Rehearsal record (2026-11-29)
+
+> This is the record of the first rehearsal (2026-11-29), before the 2026-11-30 changes
+> above (beat behind a profile, the email hold, `outage_recovery`, the provider-checked
+> payment expiry, the jobs origin out of CORS). The rehearsal of this version replaces it.
 
 Rehearsed on a development machine in the finish-2026-11-21 run (workstream W5). The
 evidence (commands, outputs, logs) is kept with that run, outside the repository.

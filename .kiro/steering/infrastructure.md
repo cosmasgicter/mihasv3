@@ -62,6 +62,11 @@ production container's database as the first step.
   (edge, the only service with published ports 80/443), `mihas-web-1` (backend),
   `mihas-beat-1` (Celery beat), `mihas-celery-1` (Celery worker),
   `mihas-redis-1`, `mihas-postgres-1` (the production DB).
+  `beat` is behind the compose profile `beat`: compose creates it only while the
+  server's `.env` holds `COMPOSE_PROFILES=beat`. A new server's first boot after the
+  outage runs without it, with `OUTBOUND_EMAIL_HOLD=true`, until
+  `manage.py outage_recovery --apply` has run (fixall F1.3, decided 2026-11-30;
+  `docs/runbooks/new-server-deploy.md`, section 6).
 - **Production DB:** runs **inside Docker** as `mihas-postgres-1`. The backend
   connects over the compose network as `postgresql://mihas:<pw>@postgres:5432/mihas`.
   Postgres is **not** published on the host (nothing listens on the host's
