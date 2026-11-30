@@ -164,9 +164,11 @@ box during a short maintenance window:
 
 1. `pg_dump` from Neon in custom format into a local `neon-dump.pgcustom`.
 2. Bring up only the `postgres` container.
-3. `pg_restore --clean --if-exists` the dump into `mihas-postgres-1`.
-4. Verify row counts (`\dt`, `SELECT count(*) FROM applications;`).
-5. `shred -u neon-dump.pgcustom` — never leave a DB dump on disk.
+3. `pg_restore --clean --if-exists --single-transaction` the dump into `mihas-postgres-1`,
+   with `$POSTGRES_USER` and `$POSTGRES_DB` expanded inside the container.
+4. Verify row counts (`\dt`, `SELECT count(*) FROM applications;`) against the source.
+5. Only after the restore printed `restore ok` and the counts match:
+   `shred -u neon-dump.pgcustom` — never leave a DB dump on disk. A failed restore keeps it.
 
 Do not invent a different copy path; follow the RUNBOOK so the dump format,
 flags, and cleanup stay consistent.

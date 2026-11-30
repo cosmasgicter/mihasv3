@@ -129,14 +129,20 @@ sleep 10   # let it initialise
 # container's environment, not in this shell, so they are expanded inside the container
 # (sh -c '...'). Typed with "$POSTGRES_USER" in the host shell, the command becomes
 # pg_restore -U "" -d "" and fails with: role "root" does not exist.
-docker compose -f docker-compose.prod.yml exec -T postgres \
-  sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  < neon-dump.pgcustom
+# --single-transaction: a failed restore stops at its first error and changes nothing.
+if docker compose -f docker-compose.prod.yml exec -T postgres \
+     sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+     < neon-dump.pgcustom; then
+  echo "restore ok"
+else
+  echo "restore FAILED: neon-dump.pgcustom is kept; fix the cause and run 3c again" >&2
+fi
 
-# 3d. Sanity check row counts.
+# 3d. Sanity check row counts against the source.
 docker compose -f docker-compose.prod.yml exec -T postgres \
   sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt" -c "SELECT count(*) FROM applications;"'
 
+# 3e. Only when 3c printed "restore ok" and the counts in 3d match the source:
 shred -u neon-dump.pgcustom   # don't leave a DB dump on disk
 ```
 
@@ -248,8 +254,15 @@ re-running duplicates the crontab entry**:
 ( crontab -l 2>/dev/null; echo "0 2 * * * cd ~/mihas && ./backup-db.sh >> ~/mihas/backup.log 2>&1" ) | crontab -
 ```
 
+`backup-db.sh` writes each dump under the bucket's `dumps/` prefix and prunes only
+its own dumps there (`dumps/mihas-YYYYMMDD-HHMMSS.pgcustom` older than
+`BACKUP_RETAIN_DAYS`). It never deletes anything else in the bucket: not the old
+server's top-level `mihas-*.pgcustom` dumps, not the `kept/` copies. Before the
+first backup on a new server, copy the old server's dumps aside anyway
+(`docs/runbooks/new-server-deploy.md`, section 5).
+
 Restore from a backup = the `pg_restore` step in section 3 against a dump pulled
-from R2 (`aws s3 cp --profile r2 s3://<bucket>/<file> .`).
+from R2 (`aws s3 cp --profile r2 s3://<bucket>/dumps/<file> .`).
 
 ---
 

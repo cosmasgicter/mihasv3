@@ -3,9 +3,10 @@
 #
 # Runs `~/mihas/backup-db.sh` daily at 02:00 UTC, which dumps Postgres via
 # `docker compose exec postgres pg_dump`, uploads the compressed custom-format
-# dump to Cloudflare R2 (the `r2` aws-cli profile, configured separately —
-# see `deploy/configure-r2-profile.sh`), and prunes remote dumps older than
-# BACKUP_RETAIN_DAYS (default 14, set in ~/mihas/.env).
+# dump to Cloudflare R2 under the bucket's dumps/ prefix (the `r2` aws-cli
+# profile, configured separately — see `deploy/configure-r2-profile.sh`), and
+# prunes its own dumps there older than BACKUP_RETAIN_DAYS (default 14, set in
+# ~/mihas/.env). It never deletes a dump it did not create.
 #
 # Idempotent: running this script twice does not duplicate the crontab entry.
 # Failure alerting: on non-zero exit, mails the operator via the box's local
