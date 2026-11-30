@@ -252,10 +252,10 @@ SQL
 run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
 
 - The canonical-assignment backfill (`2026_07_16_02_canonical_assignment_backfill.sql`)
-  quarantines a non-draft row it cannot resolve. That write fires the `applications`
-  triggers, so the row's `updated_at` moves (an issued slip's fingerprint is retired) and a
-  submitted row without a tracking code gets one. The query above gives the number of rows
-  this can touch.
+  fills in the canonical ids of a row it can resolve, and quarantines a non-draft row it
+  cannot. Both writes fire the `applications` triggers, so the row's `updated_at` moves (an
+  issued slip's fingerprint is retired) and a submitted row without a tracking code gets
+  one. The query above gives the number of non-draft rows this can touch.
 - The Spec A repair script fills NULL snapshots and leaves `updated_at` and the tracking
   code alone.
 
