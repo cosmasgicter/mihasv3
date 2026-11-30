@@ -202,6 +202,10 @@ def queue_email(
             subject=subject,
             body=body,
             status="pending",
+            # The column's database default never applies (Django inserts the model's
+            # NULL), and the pending-email sweep picks rows by created_at, so an undated
+            # row whose dispatch was held or failed was never sent (fixall F1.9).
+            created_at=timezone.now(),
         )
         if dispatch:
             transaction.on_commit(lambda: dispatch_email(str(email_record.id)))

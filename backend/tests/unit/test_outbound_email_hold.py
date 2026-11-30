@@ -94,6 +94,32 @@ def test_without_the_hold_the_queued_email_is_sent():
     smtp.assert_called_once()
 
 
+def test_email_queued_during_the_hold_goes_out_with_the_sweep_once_the_hold_lifts():
+    """Found by the F1.9 rehearsal: ``queue_email`` left ``created_at`` NULL.
+
+    The column's database default never applies, because Django inserts the model's
+    NULL. The sweep picks pending rows by ``created_at < now - 2 minutes``, so a NULL
+    row was never swept: an email held while the hold was on (or one whose dispatch
+    failed because the broker was down) stayed pending for ever after the hold lifted.
+    """
+    from freezegun import freeze_time
+
+    from apps.common.outbox import queue_email
+
+    with override_settings(OUTBOUND_EMAIL_HOLD=True, **PROVIDERS):
+        row = queue_email(recipient_email="held.reset@example.com", subject="Synthetic", body="<p>Synthetic</p>",
+                          dispatch=False)
+        send_email_task.run(str(row.id))  # what the on-commit dispatch runs: held, left pending
+    row.refresh_from_db()
+    assert row.status == EMAIL_STATUS_PENDING
+    assert row.created_at is not None, "queue_email must record when the email was queued"
+
+    with override_settings(OUTBOUND_EMAIL_HOLD=False, **PROVIDERS), freeze_time(timezone.now() + timedelta(minutes=5)), \
+            patch("apps.common.tasks.send_email_task.delay") as delay:
+        process_pending_emails_task.run()
+    assert [call.args[0] for call in delay.call_args_list] == [str(row.id)], "the sweep re-dispatches the held email"
+
+
 @override_settings(OUTBOUND_EMAIL_HOLD=True, RATELIMIT_ENABLE=False)
 def test_the_duplicate_registration_notice_is_not_sent_while_held(client):
     from apps.accounts.models import Profile

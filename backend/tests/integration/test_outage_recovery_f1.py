@@ -142,6 +142,13 @@ def backlog():
     email("email_processing_old", "processing", OUTAGE_START - timedelta(hours=1))
     email("email_pending_recent", "pending", FIRST_BOOT - timedelta(days=2))
     email("email_sent_old", "sent", FIRST_BOOT - timedelta(days=60))
+    # Queued by the old server through queue_email, which left created_at NULL before
+    # fixall F1.9; the sweep never sends such a row, so it is outage mail as well.
+    rows["email_pending_undated"] = EmailQueue.objects.create(
+        recipient_email="email_pending_undated@example.com", subject="Synthetic", body="<p>Synthetic</p>",
+        status="pending", retry_count=0, error_message="",
+    )
+    assert rows["email_pending_undated"].created_at is None
 
     rows["payment_pending_old"] = Payment.objects.create(
         application=rows["enroll_approved_in_window"], user=world.student, amount=Decimal("150.00"),
@@ -200,7 +207,7 @@ def test_the_dry_run_reports_each_category_and_changes_nothing(backlog):
         "drafts last active in the outage window": 1,
         "of which would otherwise expire at the next run": 1,
         "interviews whose time passed in the outage": 1,
-        "queued emails older than the stale-email days": 3,
+        "queued emails older than the stale-email days": 4,
         "pending payments (left alone": 1,
         "of which pending more than 24 hours": 1,
     }
@@ -231,7 +238,7 @@ def test_apply_moves_the_outage_deadlines_and_nothing_else(backlog):
 def test_apply_marks_only_stale_queued_email_not_sent(backlog):
     _run(*WINDOW_ARGS, "--apply")
     by_id = {row.pk: row for row in EmailQueue.objects.all()}
-    for name in ("email_pending_old", "email_retrying_old", "email_processing_old"):
+    for name in ("email_pending_old", "email_retrying_old", "email_processing_old", "email_pending_undated"):
         row = by_id[backlog[name].pk]
         assert (row.status, row.error_message) == ("failed", OUTAGE_EMAIL_REASON), name
     assert by_id[backlog["email_pending_recent"].pk].status == "pending"
@@ -253,13 +260,13 @@ def test_every_change_is_audited_without_personal_data(backlog):
     _run(*WINDOW_ARGS, "--apply")
     counts = {action: AuditLog.objects.filter(action=action).count()
               for action in (ACTION_CONDITION_MOVED, ACTION_ENROLLMENT_MOVED, ACTION_EMAIL_NOT_SENT, ACTION_APPLIED)}
-    assert counts == {ACTION_CONDITION_MOVED: 3, ACTION_ENROLLMENT_MOVED: 2, ACTION_EMAIL_NOT_SENT: 3, ACTION_APPLIED: 1}
+    assert counts == {ACTION_CONDITION_MOVED: 3, ACTION_ENROLLMENT_MOVED: 2, ACTION_EMAIL_NOT_SENT: 4, ACTION_APPLIED: 1}
     for audit in AuditLog.objects.filter(action__startswith="outage_recovery."):
         text = str(audit.changes)
         assert "@example.com" not in text and "Applicant" not in text and "Synthetic" not in text, text
     summary = AuditLog.objects.get(action=ACTION_APPLIED).changes
     assert summary["changed"] == {
-        "condition_deadlines_moved": 3, "enrollment_deadlines_moved": 2, "stale_queued_emails_marked_not_sent": 3,
+        "condition_deadlines_moved": 3, "enrollment_deadlines_moved": 2, "stale_queued_emails_marked_not_sent": 4,
     }
 
 

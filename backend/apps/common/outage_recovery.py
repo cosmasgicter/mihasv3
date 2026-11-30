@@ -30,9 +30,11 @@ window applied is the window whose counts were shared with the schools (F1-R1-7)
   already moved it to a new time), and nothing may mark them ``completed``, so
   ``interview_auto_complete_task`` skips them while the record exists;
 * emails queued before the outage started and older than ``stale_email_days`` at
-  ``first_boot`` are marked ``failed`` with the reason "outage" and are never sent.
-  Mail queued after the outage start can only be the new server's, held by
-  ``OUTBOUND_EMAIL_HOLD``, and goes out when the hold lifts;
+  ``first_boot`` are marked ``failed`` with the reason "outage" and are never sent,
+  and so are queued rows with no ``created_at`` (``queue_email`` left it NULL before
+  fixall F1.9; the sweep never sent such a row). Mail queued after the outage start
+  can only be the new server's, held by ``OUTBOUND_EMAIL_HOLD``, and goes out when the
+  hold lifts;
 * pending payments are only counted: the expiry sweep asks the provider first.
 
 Every change is audited through ``TenantAuditService`` with ids and dates only.
@@ -51,6 +53,7 @@ from datetime import timezone as dt_timezone
 from typing import Optional
 
 from django.db import connection, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -362,11 +365,12 @@ def _stale_emails(window: RecoveryWindow):
     from apps.common.models import EmailQueue
 
     # Only mail the old server queued can be outage mail; anything queued after the
-    # outage start is the new server's, held by OUTBOUND_EMAIL_HOLD (F1-R1-7).
+    # outage start is the new server's, held by OUTBOUND_EMAIL_HOLD (F1-R1-7). A queued
+    # row with no created_at is the old server's too: queue_email left it NULL before
+    # fixall F1.9, and the sweep, which picks rows by created_at, never sends one.
     return EmailQueue.objects.filter(
+        Q(created_at__lt=window.email_cutoff, created_at__lte=window.outage_start) | Q(created_at__isnull=True),
         status__in=QUEUED_EMAIL_STATES,
-        created_at__lt=window.email_cutoff,
-        created_at__lte=window.outage_start,
     ).order_by("created_at", "id")
 
 
@@ -496,7 +500,10 @@ def apply(window: RecoveryWindow, *, record_exists: bool = False) -> dict[str, i
         for row in emails:
             _audit(
                 ACTION_EMAIL_NOT_SENT, "email_queue", row["id"],
-                metadata={"reason": "outage", "from_status": row["status"], "queued_at": row["created_at"].isoformat()},
+                metadata={
+                    "reason": "outage", "from_status": row["status"],
+                    "queued_at": row["created_at"].isoformat() if row["created_at"] else None,
+                },
             )
 
         if not record_exists:
