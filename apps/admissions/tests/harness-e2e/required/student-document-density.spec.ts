@@ -547,8 +547,19 @@ test('every command the sheet hides is reachable and operable by keyboard', asyn
   await openWorkspace(page, world.applicationId);
 
   const panel = page.getByTestId('application-document-actions');
+  // The surface learns from a read whether the school has set up the letter (SJR
+  // R7-d, task 5.4). Until that read answers, the letter still offers its Prepare and
+  // the sheet still holds its email: five commands, not four. A list taken before
+  // the answer and walked by index after it met a sheet that had changed under it:
+  // the fifth command was gone (`nth(4)` timed out, finish run W2), or the letter's
+  // email left while it held focus (finish run W6). So wait for the platform's
+  // answer first, as journey 1 does: the commands this journey walks are then the
+  // ones the student is left with.
+  await expect(panel.getByTestId('document-status-summary')).toContainText(/isn.t available yet/i);
   const trigger = panel.getByTestId('document-options-trigger');
   await expect(trigger).toBeVisible();
+  const label = ((await trigger.textContent()) || '').trim();
+  const claimed = Number(/\((\d+)\)/.exec(label)?.[1]);
 
   // Focusable, with a focus ring that is actually rendered — R16.2 asks for
   // *visible* focus, so the assertion is on the computed outline/ring, not just on
@@ -584,6 +595,7 @@ test('every command the sheet hides is reachable and operable by keyboard', asyn
   // reaches it, and it is not `disabled`.
   const commands = await visibleButtons(sheet).all();
   expect(commands.length, 'the sheet should hold the commands it counted').toBeGreaterThan(0);
+  expect(commands.length, `the sheet holds exactly the commands its label claims ("${label}")`).toBe(claimed);
   for (const command of commands) {
     const name = ((await command.textContent()) || '').trim();
     await command.focus();
