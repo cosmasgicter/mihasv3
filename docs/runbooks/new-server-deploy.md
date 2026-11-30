@@ -113,23 +113,73 @@ template was corrected on 2026-11-29).
 ## 5. The data
 
 The first boot needs a restored database: on an empty one, the backend stops with
-`MIGRATION_HISTORY_NOT_EXTENDED` and serves nothing, by design. Two sources exist:
+`MIGRATION_HISTORY_NOT_EXTENDED` and serves nothing, by design.
 
-1. **A backup of the old server** (preferred, if one exists). `backup-db.sh` put nightly
-   `mihas-YYYYMMDD-HHMMSS.pgcustom` objects in `<BACKUP_BUCKET>`. They hold what production
-   wrote until it went offline. Set up the `r2` profile first
-   (`bash ~/mihas/deploy/configure-r2-profile.sh`), then:
+**First, keep the old server's dumps.** The old server's `backup-db.sh` put nightly
+`mihas-YYYYMMDD-HHMMSS.pgcustom` objects in `<BACKUP_BUCKET>`. They hold what production
+wrote until it went offline, and they may be the only copy of what it wrote after its own
+copy from Neon. Every run of `backup-db.sh` deletes each top-level `mihas-YYYYMMDD-*` object
+whose file-name date is more than `BACKUP_RETAIN_DAYS` (14) days old. The old server stopped
+writing around 2026-10-09, so the first backup on the new server (section 6, step 4) would
+delete every one of them.
+
+Set up the `r2` profile first: `bash ~/mihas/deploy/configure-r2-profile.sh`. It uses the
+storage key (`S3_ACCESS_KEY`, `S3_SECRET_KEY`), so that key needs access to the backup
+bucket. Then, before anything runs `backup-db.sh` on the new server, do one of these:
+
+- **Copy them under a prefix** in the same bucket. The prune reads only top-level keys, so
+  nothing under `kept/` is ever deleted:
+
+  ```bash
+  cd ~/mihas
+  aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/
+  # copy each top-level dump (what the prune would delete) to kept/; safe to run again
+  aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/ | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $4}' |
+    while read -r key; do
+      aws s3 cp --profile r2 "s3://<BACKUP_BUCKET>/${key}" "s3://<BACKUP_BUCKET>/kept/${key}"
+    done
+  # "copy confirmed" only when every top-level dump is in kept/ under its name, with its size
+  missing="$(comm -23 \
+    <(aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/ | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $3, $4}' | sort) \
+    <(aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/kept/ | awk '$4 != "" {print $3, $4}' | sort))"
+  if [ -z "$missing" ]; then echo "copy confirmed"; else printf 'not in kept/ (size, name):\n%s\n' "$missing"; fi
+  ```
+
+  Copy them one by one, as above: a recursive copy with `--include` filters also matches
+  the copies already under `kept/` (aws-cli matches the filters against the destination
+  path too), so a second run nests them under `kept/kept/`.
+
+- **Or give the new server its own bucket:** set `BACKUP_BUCKET` in the new `.env` to a
+  bucket the old server never used (`configure-r2-profile.sh` creates it when the key is
+  allowed to create buckets), and read the old dumps from the old bucket by its name.
+  Nothing on the new server prunes the old bucket.
+
+Restore from one of two sources:
+
+1. **A backup of the old server** (preferred, if one exists), from its kept copy (with a
+   bucket of its own, the new server reads the dump from the old bucket instead):
 
    ```bash
    cd ~/mihas
-   aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/
-   aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/<file> ./restore.pgcustom
+   aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/kept/
+   aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/kept/<file> ./restore.pgcustom
    docker compose -f docker-compose.prod.yml --env-file .env up -d postgres
+   # wait for the real server: on a new volume the image first runs a socket-only init server
    docker compose -f docker-compose.prod.yml exec -T postgres \
-     sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-     < restore.pgcustom
-   shred -u restore.pgcustom
+     sh -c 'until pg_isready -q -h localhost -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 1; done'
+   if docker compose -f docker-compose.prod.yml exec -T postgres \
+        sh -c 'pg_restore --no-owner --no-privileges --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+        < restore.pgcustom; then
+     shred -u restore.pgcustom && echo "restore ok"
+   else
+     echo "restore FAILED: restore.pgcustom is kept; read the errors above" >&2
+   fi
    ```
+
+   `pg_restore` exits non-zero on any error, including a run that carries on and ends with
+   `errors ignored on restore: <n>`. On a failure, do not go on to the first boot: fix the
+   cause and run the restore again (`--clean --if-exists` drops what the failed run
+   created). The copy under `kept/` stays either way.
 
 2. **The Neon copy**, `deploy/RUNBOOK.md` section 3. Its 3c and 3d commands were corrected
    on 2026-11-29: `POSTGRES_USER` and `POSTGRES_DB` live in the container, not in the
@@ -192,11 +242,15 @@ run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
    `deploy/backup-db.sh`, `deploy/configure-r2-profile.sh`, `deploy/setup-backup-cron.sh`
    and `deploy/setup-image-prune-cron.sh` as `deploy/RUNBOOK.md` section 6 says.
 2. Write `~/mihas/.env` (section 4).
-3. Restore the data and run the read-only checks (section 5).
-4. **Take a backup before anything boots on the restored data:** run
-   `bash ~/mihas/deploy/configure-r2-profile.sh` once, then `~/mihas/backup-db.sh`. It
-   prints `backup ok: <file>`; confirm the object with `aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/`.
-   This copy is the one to return to.
+3. Keep the old server's dumps, restore the data and run the read-only checks (section 5).
+4. **Take a backup before anything boots on the restored data,** and only once section 5's
+   copy is confirmed (or `BACKUP_BUCKET` names a new bucket): this run prunes every
+   top-level dump older than `BACKUP_RETAIN_DAYS`. Run `~/mihas/backup-db.sh` (the `r2`
+   profile was set up in section 5). It prints `backup ok: <file>`, and a
+   `pruned old backup: <file>` line for each old dump it deleted. Confirm the new object
+   with `aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/`. This copy is the one to return to.
+   The prune deletes it after `BACKUP_RETAIN_DAYS` like any other, so keep a copy as well:
+   `aws s3 cp --profile r2 s3://<BACKUP_BUCKET>/<file> s3://<BACKUP_BUCKET>/kept/<file>`.
 5. Choose the moment: the deploy in step 6 is the first boot on the restored data, so run
    it before traffic, after the restore and before DNS points at the server, or in a
    maintenance window. The boot applies every script in `backend/scripts/` whose name the
@@ -236,8 +290,8 @@ run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
 
 ## 7. Post-deploy checks (Spec A task 6)
 
-Task 6.1 (before the deploy) is the read-only checks and the backup of sections 5 and 6.
-After the deploy, from `~/mihas`:
+Task 6.1 (before the deploy) is section 5 (the kept dumps, the restore and the read-only
+checks) and the backup of section 6, step 4. After the deploy, from `~/mihas`:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps                       # web and the data stores healthy
@@ -282,7 +336,9 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
 ## 8. Rollback
 
 - A bad image: `deploy/RUNBOOK.md` section 7.
-- Bad data: restore the backup taken in step 4 of section 6.
+- Bad data: restore the backup taken in step 4 of section 6, from its copy under `kept/`,
+  the way section 5 restores (checking `pg_restore`'s exit status), with `web`, `celery`
+  and `beat` stopped until it has finished.
 - Stop automatic deploys at any time with `gh workflow disable deploy.yml`.
 
 ## 9. Rehearsal record (2026-11-29)
