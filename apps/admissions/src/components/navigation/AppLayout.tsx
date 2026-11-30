@@ -297,7 +297,8 @@ const AppLayoutContent = React.memo(function AppLayoutContent({ children }: AppL
             isWizardRoute ? 'pb-6 md:pb-6' : 'pb-20 md:pb-6'
           )}
           style={{
-            paddingTop: isMobile ? '4rem' : 'var(--header-height)',
+            // The fixed mobile header's own height (fixall F2.3, `--mobile-header-offset`).
+            paddingTop: isMobile ? 'var(--mobile-header-offset)' : 'var(--header-height)',
             marginLeft: isMobile ? 0 : (collapsed ? collapsedWidth : expandedWidth),
             width: isMobile ? '100%' : `calc(100% - ${collapsed ? collapsedWidth : expandedWidth}px)`,
           }}

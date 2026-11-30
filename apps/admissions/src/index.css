@@ -176,6 +176,10 @@
      only when enlarged text makes the bar taller (task 22.5; since fixall F2.2 the bar
      is always one row and moves what does not fit into More). */
   --bottom-nav-safe-offset: calc(max(var(--mobile-bottom-nav-height), var(--bottom-nav-measured-height, 0px)) + max(0.5rem, var(--safe-area-inset-bottom)));
+  /* MobilePageHeader publishes --mobile-header-measured-height: 64 px at the default
+     text size, taller when enlarged text gives the title a row of its own (fixall
+     F2.3). The page reserves it above its content; 4rem until it is published. */
+  --mobile-header-offset: var(--mobile-header-measured-height, 4rem);
   
   /* Mobile-specific adjustments */
   --mobile-header-height: 56px;

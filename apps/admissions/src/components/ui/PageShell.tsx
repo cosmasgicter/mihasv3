@@ -126,7 +126,14 @@ export function PageShell({
         className,
       )}
     >
-      <div className={cn("mx-auto px-4 sm:px-6 lg:px-8", containerClass)}>
+      {/*
+        Below `sm` the two side paddings are pixels, the 16 px they are at the
+        default text size (fixall F2.3). As rems they doubled with a 200% text
+        setting and took 128 px of a phone's width from the heading, which then
+        broke inside a word ("Welcom / e back," at 360 px). The heading still
+        breaks a word only when that word alone is wider than its line.
+      */}
+      <div className={cn("mx-auto px-[16px] sm:px-6 lg:px-8", containerClass)}>
         <header className="py-3 sm:py-6">
           <div
             className={cn(
@@ -134,7 +141,7 @@ export function PageShell({
               accentClass,
             )}
           >
-            <div className="border-b border-border px-4 py-4 sm:px-6 sm:py-5">
+            <div className="border-b border-border px-[16px] py-4 sm:px-6 sm:py-5">
               <div className="flex min-w-0 flex-col gap-4 md:flex-row md:items-start md:justify-between">
                 <div className="min-w-0 max-w-3xl">
                   {eyebrow && (
