@@ -136,8 +136,10 @@ def backlog():
         rows[name] = row
 
     email("email_pending_old", "pending", FIRST_BOOT - timedelta(days=60))
-    email("email_retrying_old", "retrying", FIRST_BOOT - timedelta(days=20))
-    email("email_processing_old", "processing", FIRST_BOOT - timedelta(days=10))
+    email("email_retrying_old", "retrying", OUTAGE_START - timedelta(days=2))
+    # Queued by the old server just before it stopped (round 1 had this row inside the
+    # outage, when nothing could queue mail; F1-R1-7 keeps mail queued after the start).
+    email("email_processing_old", "processing", OUTAGE_START - timedelta(hours=1))
     email("email_pending_recent", "pending", FIRST_BOOT - timedelta(days=2))
     email("email_sent_old", "sent", FIRST_BOOT - timedelta(days=60))
 
@@ -288,23 +290,102 @@ def test_a_second_apply_changes_nothing(backlog):
     assert _snapshot(backlog) == after_first
 
 
+def _audit_at(moment: datetime) -> None:
+    # audit_logs refuses UPDATE, so each row is written at its moment instead.
+    with freeze_time(moment):
+        AuditLog.objects.create(entity_type="application", action="update", changes={}, retention_category="standard")
+
+
 def test_the_outage_start_defaults_to_the_newest_activity():
     """The newest of the activity columns no boot script writes, here an audit row."""
     newest = datetime(2026, 10, 9, 13, 42, tzinfo=UTC)
-    # audit_logs refuses UPDATE, so each row is written at its moment instead.
     for moment in (datetime(2026, 10, 2, 8, tzinfo=UTC), newest):
-        with freeze_time(moment):
-            AuditLog.objects.create(entity_type="application", action="update", changes={}, retention_category="standard")
+        _audit_at(moment)
     queued = EmailQueue.objects.create(recipient_email="older@example.com", subject="s", body="b", status="sent")
     EmailQueue.objects.filter(pk=queued.pk).update(created_at=datetime(2026, 10, 8, 23, tzinfo=UTC))
     output = _run("--first-boot", FIRST_BOOT.isoformat())
     assert f"outage start : {newest.isoformat()}" in output
-    assert "newest activity in the data (audit_logs.created_at)" in output
+    assert "the newest activity before the latest gap of 72 hours or more (audit_logs.created_at)" in output
 
 
-def test_a_default_start_right_before_the_boot_is_refused(backlog):
-    with pytest.raises(CommandError, match="does not look like data restored after an outage"):
-        _run()  # the backlog's applications were created just now
+def test_activity_written_after_the_boot_does_not_move_the_default_start():
+    """F1-R1-7: the new server writes activity once web is up; the default ignores it.
+
+    The restored data's newest activity is 9 October. After the first boot on
+    1 December an operator signs in and students register, and the dry run runs on
+    4 December. The outage start is still 9 October: the newest activity before the
+    latest gap of 72 hours or more, not the newest activity overall (round 1 took
+    3 December here and would have repaired nothing).
+    """
+    restored_newest = datetime(2026, 10, 9, 13, 42, tzinfo=UTC)
+    for moment in (datetime(2026, 10, 2, 8, tzinfo=UTC), restored_newest):
+        _audit_at(moment)
+    after_boot = (FIRST_BOOT + timedelta(hours=1), FIRST_BOOT + timedelta(days=2, hours=2))
+    for moment in after_boot:
+        _audit_at(moment)
+    with freeze_time(FIRST_BOOT + timedelta(days=3, hours=4)):
+        output = _run()
+    assert f"outage start : {restored_newest.isoformat()}" in output
+    assert f"activity resumed at {after_boot[0].isoformat()}" in output
+
+
+def test_apply_needs_the_outage_start_the_dry_run_printed(backlog):
+    """F1-R1-7: --apply takes the window the counts were shared for, never a fresh default."""
+    restored_newest = datetime(2026, 10, 9, 13, 42, tzinfo=UTC)
+    _audit_at(restored_newest)
+    with freeze_time(FIRST_BOOT), pytest.raises(CommandError, match="--apply needs --outage-start"):
+        _run("--apply")
+    assert not Setting.objects.filter(key=SETTING_KEY).exists()
+    assert AuditLog.objects.filter(action__startswith="outage_recovery.").count() == 0
+
+    with freeze_time(FIRST_BOOT):
+        dry_run = _run()
+    printed = next(line.strip() for line in dry_run.splitlines() if "outage_recovery --apply" in line)
+    assert printed == (
+        f"python manage.py outage_recovery --apply --outage-start {restored_newest.isoformat()} "
+        "--grace-days 14 --stale-email-days 7"
+    )
+    with freeze_time(FIRST_BOOT):
+        _run(*printed.split()[3:])
+    [record] = Setting.objects.filter(key=SETTING_KEY)
+    assert record.value["outage_start"] == restored_newest.isoformat()
+
+
+def test_email_the_new_server_queued_is_never_marked_not_sent(backlog):
+    """F1-R1-7: mail queued after the outage start is the new server's, held by the hold.
+
+    Applied 11 days after the first boot, the 7-day cutoff reaches past the boot; a
+    message the new server queued on its second day must still go out when the hold
+    lifts. Only mail queued before the outage start can be outage mail.
+    """
+    row = EmailQueue.objects.create(
+        recipient_email="new-server@example.com", subject="Synthetic", body="<p>Synthetic</p>", status="pending",
+    )
+    EmailQueue.objects.filter(pk=row.pk).update(created_at=FIRST_BOOT + timedelta(days=1))
+    with freeze_time(FIRST_BOOT + timedelta(days=11)):
+        _run("--outage-start", OUTAGE_START.isoformat(), "--apply")
+    row.refresh_from_db()
+    assert (row.status, row.error_message or "") == ("pending", "")
+    assert EmailQueue.objects.get(pk=backlog["email_pending_old"].pk).status == "failed"
+
+
+def test_data_without_an_outage_shaped_gap_is_refused():
+    """Activity with no gap of 72 hours or more is not data restored after an outage.
+
+    Round 1 tested this with the backlog, whose rows were all created just now; the
+    backlog does hold an outage-shaped gap (its newest pre-outage row is 9 October),
+    which the default now finds, so this test builds activity with no such gap.
+    """
+    with freeze_time(FIRST_BOOT):
+        for hours in (50, 26, 3):
+            _audit_at(FIRST_BOOT - timedelta(hours=hours))
+        with pytest.raises(CommandError, match="does not look like data restored after an outage"):
+            _run()
+
+
+def test_data_without_any_activity_is_refused():
+    with freeze_time(FIRST_BOOT), pytest.raises(CommandError, match="holds no activity timestamp"):
+        _run()
 
 
 def test_the_lifecycle_tasks_honour_the_recorded_window(backlog):

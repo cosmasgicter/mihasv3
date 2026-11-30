@@ -6,9 +6,13 @@ created and OUTBOUND_EMAIL_HOLD on (docs/runbooks/new-server-deploy.md, section
 ``apps/common/outage_recovery.py`` (fixall F1.3, decided 2026-11-30 under the
 owner's full approval).
 
-    python manage.py outage_recovery                      # dry run: counts only
-    python manage.py outage_recovery --apply              # repair and record
-    python manage.py outage_recovery --outage-start 2026-10-09T14:00:00Z --grace-days 21
+    python manage.py outage_recovery                      # dry run: counts, and the --apply command to run
+    python manage.py outage_recovery --apply --outage-start 2026-10-09T14:00:00+00:00 --grace-days 14 --stale-email-days 7
+
+``--apply`` needs ``--outage-start``: the dry run works out the default and prints
+the exact command, so the window repaired is the window whose counts the schools
+saw (F1-R1-7). A second ``--apply``, with or without flags, reuses the recorded
+window and changes nothing.
 """
 from __future__ import annotations
 
@@ -27,7 +31,7 @@ LABELS = {
     "drafts_whose_expiry_counts_from_first_boot": "drafts last active in the outage window (expiry counts from the first boot)",
     "of_which_would_expire_at_the_next_run": "  of which would otherwise expire at the next run",
     "interviews_left_scheduled_for_rescheduling": "interviews whose time passed in the outage (left scheduled, never auto-completed: reschedule them)",
-    "stale_queued_emails_to_mark_not_sent": "queued emails older than the stale-email days (marked not sent, reason outage)",
+    "stale_queued_emails_to_mark_not_sent": "queued emails older than the stale-email days, queued before the outage (marked not sent, reason outage)",
     "pending_payments_left_to_the_expiry_sweep": "pending payments (left alone: the expiry sweep asks the provider first)",
     "of_which_pending_over_24_hours": "  of which pending more than 24 hours at the first boot",
 }
@@ -47,14 +51,23 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--apply", action="store_true", help="Make the changes. Without it nothing is written.")
+        parser.add_argument(
+            "--apply", action="store_true",
+            help="Make the changes. Without it nothing is written. Needs --outage-start (the dry run prints the command).",
+        )
         parser.add_argument(
             "--outage-start", type=_moment, default=None,
-            help="When the old server stopped (ISO 8601). Default: the newest activity timestamp in the data.",
+            help=(
+                "When the old server stopped (ISO 8601). Dry-run default: the newest activity before the latest "
+                f"gap of {int(recovery.MIN_OUTAGE_GAP.total_seconds() // 3600)} hours or more in the data."
+            ),
         )
         parser.add_argument(
             "--first-boot", type=_moment, default=None,
-            help="The first boot on the new server (ISO 8601). Default: now.",
+            help=(
+                "The end of the outage window: when lifecycle processing resumes, normally this --apply run "
+                "just before beat starts (ISO 8601). Default: now."
+            ),
         )
         parser.add_argument(
             "--grace-days", type=int, default=None,
@@ -62,7 +75,10 @@ class Command(BaseCommand):
         )
         parser.add_argument(
             "--stale-email-days", type=int, default=None,
-            help=f"Queued emails older than this at the first boot are never sent. Default: {recovery.DEFAULT_STALE_EMAIL_DAYS}.",
+            help=(
+                "Mail the old server queued that is older than this at the first boot is never sent. "
+                f"Default: {recovery.DEFAULT_STALE_EMAIL_DAYS}."
+            ),
         )
 
     def handle(self, *args, **options):
@@ -72,6 +88,7 @@ class Command(BaseCommand):
                 first_boot=options["first_boot"],
                 grace_days=options["grace_days"],
                 stale_email_days=options["stale_email_days"],
+                for_apply=options["apply"],
             )
         except recovery.OutageRecoveryError as exc:
             raise CommandError(str(exc)) from exc
@@ -83,7 +100,10 @@ class Command(BaseCommand):
         self.stdout.write(
             f"  grace days   : {window.grace_days}  -> moved deadlines become {window.new_deadline.isoformat()}"
         )
-        self.stdout.write(f"  stale emails : queued before {window.email_cutoff.isoformat()} ({window.stale_email_days} days)")
+        self.stdout.write(
+            f"  stale emails : queued no later than the outage start and before {window.email_cutoff.isoformat()} "
+            f"({window.stale_email_days} days)"
+        )
         if already_applied:
             applied = window.applied_at.isoformat() if window.applied_at else "an unknown time"
             self.stdout.write(f"  recorded     : a recovery was applied at {applied}; its window is reused")
@@ -93,7 +113,16 @@ class Command(BaseCommand):
             self.stdout.write(f"  {counts[key]:>6}  {label}")
 
         if not options["apply"]:
-            self.stdout.write(self.style.WARNING("DRY RUN: nothing was changed. Re-run with --apply to repair."))
+            self.stdout.write(self.style.WARNING("DRY RUN: nothing was changed."))
+            if not already_applied:
+                self.stdout.write("To repair exactly this window, run:")
+                self.stdout.write(
+                    "  " + recovery.apply_command(window, first_boot_given=options["first_boot"] is not None)
+                )
+                self.stdout.write(
+                    "  (without --first-boot the window ends when --apply runs, so deadlines that fall due "
+                    "between this dry run and --apply are repaired too)"
+                )
             return
 
         changed = recovery.apply(window, record_exists=already_applied)

@@ -5,10 +5,22 @@ deadlines that passed while the platform was offline, and nothing may expire a
 payment that may have succeeded. The first boot starts web and the worker only,
 with ``OUTBOUND_EMAIL_HOLD`` on and no beat container. ``manage.py
 outage_recovery`` then reports, and with ``--apply`` repairs, what fell due inside
-the outage window ``[outage_start, first_boot)``:
+the outage window ``[outage_start, first_boot)``.
 
-* condition deadlines and enrolment-confirmation deadlines that fell due inside it
-  move to ``first_boot + grace_days``;
+``first_boot`` is the end of that window: the moment lifecycle processing resumes,
+which is the ``--apply`` run just before beat is started (default: now). Beat does
+not run between the boot and that moment, so a deadline that falls due then is
+repaired like one that fell due before the boot.
+
+``outage_start`` is when the old server stopped. A dry run defaults it to the newest
+activity before the latest gap of ``MIN_OUTAGE_GAP`` (72 hours) or more in the
+activity columns, so activity the new server writes once web is up (an operator's
+sign-in, a registration) never moves it into the new server's lifetime. ``--apply``
+takes it only as ``--outage-start``: the dry run prints the exact command, so the
+window applied is the window whose counts were shared with the schools (F1-R1-7).
+
+* condition deadlines and enrolment-confirmation deadlines that fell due inside the
+  window move to ``first_boot + grace_days``;
 * draft expiry counts from ``first_boot`` instead of the old activity, for every
   draft whose 30-day expiry had not passed when the outage started. No draft row
   is written: the window is recorded once, in the ``settings`` row
@@ -17,8 +29,10 @@ the outage window ``[outage_start, first_boot)``:
   status vocabulary has no "needs rescheduling" value (``rescheduled`` means staff
   already moved it to a new time), and nothing may mark them ``completed``, so
   ``interview_auto_complete_task`` skips them while the record exists;
-* queued emails older than ``stale_email_days`` at the first boot are marked
-  ``failed`` with the reason "outage" and are never sent;
+* emails queued before the outage started and older than ``stale_email_days`` at
+  ``first_boot`` are marked ``failed`` with the reason "outage" and are never sent.
+  Mail queued after the outage start can only be the new server's, held by
+  ``OUTBOUND_EMAIL_HOLD``, and goes out when the hold lifts;
 * pending payments are only counted: the expiry sweep asks the provider first.
 
 Every change is audited through ``TenantAuditService`` with ids and dates only.
@@ -47,9 +61,14 @@ DEFAULT_GRACE_DAYS = 14
 DEFAULT_STALE_EMAIL_DAYS = 7
 #: A draft expires after this many idle days (``draft_expiry_reminder_task``).
 DRAFT_EXPIRY_DAYS = 30
-#: A default outage start this close to the first boot means the data was not
-#: restored after an outage; the operator must name the start instead.
-MIN_DEFAULT_OUTAGE_AGE = timedelta(hours=1)
+#: The shortest silence in the activity columns that counts as the outage. The
+#: default outage start is the newest activity before the latest gap this long, so
+#: a quiet weekend after the boot (about 60 hours) is not mistaken for the outage.
+#: Data with no such gap was not restored after an outage; the operator names the
+#: start instead.
+MIN_OUTAGE_GAP = timedelta(hours=72)
+#: How far back the default looks for that gap, to keep the one sort it needs small.
+ACTIVITY_LOOKBACK = timedelta(days=366)
 OUTAGE_EMAIL_REASON = "outage: queued before the platform went offline; not sent after it came back"
 
 #: Activity timestamps that no boot script writes (checked against every script
@@ -151,24 +170,72 @@ def recorded_window() -> Optional[RecoveryWindow]:
         return None
 
 
-def newest_activity(before: datetime) -> tuple[Optional[datetime], Optional[str]]:
-    """The newest activity timestamp no later than ``before``, and where it was found."""
-    newest: Optional[datetime] = None
-    source: Optional[str] = None
-    for table, column in ACTIVITY_COLUMNS:
-        try:
-            with transaction.atomic(), connection.cursor() as cursor:
-                # Table and column names are the constants above, never input.
-                cursor.execute(f'SELECT max("{column}") FROM "{table}" WHERE "{column}" <= %s', [before])
-                value = cursor.fetchone()[0]
-        except Exception:  # noqa: BLE001 - a table an old copy lacks is skipped
-            logger.info("outage_recovery: no %s.%s to read", table, column)
-            continue
-        if value is not None:
-            value = _aware(value)
-            if newest is None or value > newest:
-                newest, source = value, f"{table}.{column}"
-    return newest, source
+@dataclass(frozen=True)
+class ActivityGap:
+    """The latest silence of at least ``MIN_OUTAGE_GAP`` in the activity columns."""
+
+    #: The newest activity before the silence: the default outage start.
+    last_before: datetime
+    #: Where that timestamp was found, ``table.column``.
+    source: str
+    #: The first activity after the silence (the new server's), or ``None`` when
+    #: nothing has been written since.
+    resumed_at: Optional[datetime]
+
+
+def _present_activity_columns() -> list[tuple[str, str]]:
+    """The ``ACTIVITY_COLUMNS`` this database has; an old copy may lack some."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()"
+        )
+        present = {(table, column) for table, column in cursor.fetchall()}
+    return [pair for pair in ACTIVITY_COLUMNS if pair in present]
+
+
+def latest_activity_gap(before: datetime) -> tuple[Optional[ActivityGap], bool]:
+    """The latest gap of ``MIN_OUTAGE_GAP`` or more in the activity up to ``before``.
+
+    Returns ``(gap, any activity at all)``. The silence after the newest timestamp
+    counts up to ``before``, so data nobody has touched since the restore gives its
+    newest timestamp. One sort over the activity of the last ``ACTIVITY_LOOKBACK``.
+    """
+    columns = _present_activity_columns()
+    if not columns:
+        return None, False
+    floor = before - ACTIVITY_LOOKBACK
+    selects, params = [], []
+    for table, column in columns:
+        # Table and column names are the constants above, never input.
+        selects.append(f'SELECT "{column}" AS t, %s::text AS src FROM "{table}" WHERE "{column}" <= %s AND "{column}" > %s')
+        params += [f"{table}.{column}", before, floor]
+    sql = (
+        f"WITH activity AS ({' UNION ALL '.join(selects)}), "
+        "ordered AS (SELECT t, src, lead(t) OVER (ORDER BY t) AS next_t FROM activity), "
+        "gaps AS (SELECT t, src, next_t FROM ordered WHERE COALESCE(next_t, %s) - t >= %s) "
+        "SELECT (SELECT count(*) FROM activity), t, src, next_t FROM gaps ORDER BY t DESC LIMIT 1"
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [*params, before, MIN_OUTAGE_GAP])
+        row = cursor.fetchone()
+        if row is None:
+            cursor.execute(f"SELECT EXISTS ({' UNION ALL '.join(selects)})", params)
+            return None, bool(cursor.fetchone()[0])
+    _, last_before, source, resumed_at = row
+    return ActivityGap(_aware(last_before), source, _aware(resumed_at) if resumed_at else None), True
+
+
+def apply_command(window: RecoveryWindow, *, first_boot_given: bool) -> str:
+    """The exact ``--apply`` command for ``window``, which a dry run prints.
+
+    ``--first-boot`` is spelled out only when the operator gave it: by default the
+    window ends at the moment of ``--apply``, just before beat starts.
+    """
+    parts = ["python manage.py outage_recovery --apply", f"--outage-start {window.outage_start.isoformat()}"]
+    if first_boot_given:
+        parts.append(f"--first-boot {window.first_boot.isoformat()}")
+    parts += [f"--grace-days {window.grace_days}", f"--stale-email-days {window.stale_email_days}"]
+    return " ".join(parts)
 
 
 def resolve_window(
@@ -177,12 +244,15 @@ def resolve_window(
     first_boot: Optional[datetime],
     grace_days: Optional[int],
     stale_email_days: Optional[int],
+    for_apply: bool = False,
 ) -> tuple[RecoveryWindow, str, bool]:
     """Decide the window. Returns ``(window, where the outage start came from, already applied)``.
 
     Once a recovery is applied its recorded window is reused, so later runs see
     the same window and change nothing. An explicit value that disagrees with the
-    record is refused rather than silently ignored.
+    record is refused rather than silently ignored. Before that, ``for_apply``
+    refuses a defaulted outage start: ``--apply`` takes the start the dry run
+    printed, so the window cannot shift between the counts and the repair.
     """
     recorded = recorded_window()
     if recorded is not None:
@@ -213,17 +283,28 @@ def resolve_window(
         raise OutageRecoveryError("--stale-email-days must be at least 1")
     if outage_start is not None:
         start, source = _aware(outage_start), "--outage-start"
+    elif for_apply:
+        raise OutageRecoveryError(
+            "--apply needs --outage-start: run the dry run first, check the window it prints, "
+            "share its counts, then run the --apply command it prints"
+        )
     else:
-        start, column = newest_activity(boot)
-        if start is None:
+        gap, any_activity = latest_activity_gap(boot)
+        if not any_activity:
             raise OutageRecoveryError("the data holds no activity timestamp; pass --outage-start")
-        source = f"the newest activity in the data ({column})"
-        if boot - start < MIN_DEFAULT_OUTAGE_AGE:
+        if gap is None:
+            hours = int(MIN_OUTAGE_GAP.total_seconds() // 3600)
             raise OutageRecoveryError(
-                f"the newest activity in the data ({column}, {start.isoformat()}) is less than an hour "
-                "before the first boot, so this does not look like data restored after an outage; "
-                "pass --outage-start"
+                f"the activity before {boot.isoformat()} has no gap of {hours} hours or more, so this does "
+                "not look like data restored after an outage; pass --outage-start"
             )
+        start = gap.last_before
+        hours = int(MIN_OUTAGE_GAP.total_seconds() // 3600)
+        source = f"the newest activity before the latest gap of {hours} hours or more ({gap.source})"
+        source += (
+            f"; activity resumed at {gap.resumed_at.isoformat()}" if gap.resumed_at
+            else "; nothing has been written since"
+        )
     if start >= boot:
         raise OutageRecoveryError("the outage start must be before the first boot")
     return RecoveryWindow(start, boot, grace, stale), source, False
@@ -280,9 +361,12 @@ def _interviews(window: RecoveryWindow):
 def _stale_emails(window: RecoveryWindow):
     from apps.common.models import EmailQueue
 
+    # Only mail the old server queued can be outage mail; anything queued after the
+    # outage start is the new server's, held by OUTBOUND_EMAIL_HOLD (F1-R1-7).
     return EmailQueue.objects.filter(
         status__in=QUEUED_EMAIL_STATES,
         created_at__lt=window.email_cutoff,
+        created_at__lte=window.outage_start,
     ).order_by("created_at", "id")
 
 
