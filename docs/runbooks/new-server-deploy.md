@@ -285,7 +285,8 @@ SELECT count(*) FROM applications WHERE status = 'submitted' AND (public_trackin
 -- non-draft rows without all four canonical ids: the canonical-assignment backfill resolves or quarantines them
 SELECT count(*) FROM applications
 WHERE status <> 'draft' AND num_nonnulls(institution_id, program_id, program_offering_id, intake_id) < 4;
--- partially assigned drafts with payment activity: Continue stops them at the personal step
+-- partially assigned drafts with payment activity: Continue completes their ids when the
+-- programme, intake and school are unchanged; one naming another choice stays locked by its payment
 SELECT count(*) FROM applications a
 WHERE a.status = 'draft' AND num_nonnulls(a.institution_id, a.program_id, a.program_offering_id, a.intake_id) BETWEEN 1 AND 3
   AND EXISTS (SELECT 1 FROM payments p WHERE p.application_id = a.id);

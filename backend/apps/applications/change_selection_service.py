@@ -75,11 +75,12 @@ logger = logging.getLogger(__name__)
 #: nothing about the student's selection changes.
 UNCHANGED = "unchanged"
 
-#: The student's selection is the same (same programme + intake + institution by
-#: display identity) but the persisted row is missing canonical IDs or carries
-#: stale display snapshots. Completing/refreshing the canonical identity is not
-#: a reroute, so it is allowed even when payment activity exists — it moves no
-#: money-bearing choice, it only repairs what the server should have stored.
+#: The student's selection is the same (same programme + intake + institution,
+#: by id where the row holds one and by display identity where it does not) but
+#: the persisted row is missing canonical IDs or carries stale display
+#: snapshots. Completing/refreshing the canonical identity is not a reroute, so
+#: it is allowed even when payment activity exists — it moves no money-bearing
+#: choice, it only repairs what the server should have stored.
 CANONICALIZATION = "canonicalization"
 
 #: A genuine reroute: the resolved canonical target differs from the persisted
@@ -234,6 +235,15 @@ def _snapshot_identity(snapshot) -> dict[str, Any]:
     }
 
 
+#: The persisted canonical id columns, each with the snapshot field it must equal.
+_CANONICAL_ID_PAIRS: tuple[tuple[str, str], ...] = (
+    ("institution_ref_id", "institution_id"),
+    ("canonical_program_id", "canonical_program_id"),
+    ("program_offering_id", "program_offering_id"),
+    ("intake_ref_id", "intake_id"),
+)
+
+
 def classify_selection_change(application, snapshot) -> str:
     """Classify a requested selection change against the persisted assignment.
 
@@ -241,37 +251,58 @@ def classify_selection_change(application, snapshot) -> str:
     :data:`REASSIGNMENT`. This is the gate that decides whether the payment
     lock applies (only :data:`REASSIGNMENT` moves the student's choice), so it
     is a pure function with its own unit coverage.
+
+    A row holding all four canonical ids is compared by id. A row missing some
+    (a legacy row holds none, a partially assigned draft one to three) keeps
+    its selection when every id it holds equals the target's and each of
+    programme, intake and school is the same: by its id where the row holds one
+    (an offering id names both the programme and the school), and by its
+    display snapshot where it holds none. Completing the ids is then a repair,
+    allowed with payment activity. A held id that names another target, or a
+    display snapshot that names another choice for a dimension without an id,
+    is a reroute (fixall F2.1, finding W4-R1-3, decided 2026-11-30 under the
+    owner's full approval: before, any partial row was a reroute, so a partial
+    draft with a payment row could not pass Continue).
     """
-    canonical_ids_match = (
-        _str_or_none(getattr(application, "canonical_program_id", None)) == snapshot.canonical_program_id
-        and _str_or_none(getattr(application, "program_offering_id", None)) == snapshot.program_offering_id
-        and _str_or_none(getattr(application, "intake_ref_id", None)) == snapshot.intake_id
-        and _str_or_none(getattr(application, "institution_ref_id", None)) == snapshot.institution_id
+    persisted = {
+        target: _str_or_none(getattr(application, column, None))
+        for column, target in _CANONICAL_ID_PAIRS
+    }
+    wanted = {target: getattr(snapshot, target) for _column, target in _CANONICAL_ID_PAIRS}
+    program_display_matches = _normalized(getattr(application, "program", None)) == _normalized(
+        snapshot.program_name
     )
-    display_matches = (
-        _normalized(getattr(application, "program", None)) == _normalized(snapshot.program_name)
-        and _normalized(getattr(application, "intake", None)) == _normalized(snapshot.intake_name)
-        and _normalized(getattr(application, "institution", None)) == _normalized(snapshot.institution_name)
+    intake_display_matches = _normalized(getattr(application, "intake", None)) == _normalized(
+        snapshot.intake_name
+    )
+    institution_display_matches = _normalized(getattr(application, "institution", None)) == _normalized(
+        snapshot.institution_name
     )
 
-    if canonical_ids_match:
-        if display_matches and getattr(application, "configuration_version", None) == snapshot.configuration_version:
+    if persisted == wanted:
+        if (
+            program_display_matches
+            and intake_display_matches
+            and institution_display_matches
+            and getattr(application, "configuration_version", None) == snapshot.configuration_version
+        ):
             return UNCHANGED
         # Same canonical target; only the snapshots/config version drifted.
         return CANONICALIZATION
 
-    has_any_canonical_id = any(
-        getattr(application, attr, None)
-        for attr in (
-            "canonical_program_id",
-            "program_offering_id",
-            "intake_ref_id",
-            "institution_ref_id",
-        )
-    )
-    if not has_any_canonical_id and display_matches:
-        # A legacy display-string-only row whose selection is unchanged: filling
-        # in the canonical identity is a repair, not a reroute.
+    if any(value is not None and value != wanted[key] for key, value in persisted.items()):
+        # A held id names another target: a real move, whatever the snapshots say.
+        return REASSIGNMENT
+
+    # Every held id agrees with the target and at least one id is missing. Each
+    # dimension without an id is decided by its display snapshot, as a legacy
+    # row's whole selection is.
+    offering_held = persisted["program_offering_id"] is not None
+    same_programme = offering_held or persisted["canonical_program_id"] is not None or program_display_matches
+    same_intake = persisted["intake_id"] is not None or intake_display_matches
+    same_school = offering_held or persisted["institution_id"] is not None or institution_display_matches
+    if same_programme and same_intake and same_school:
+        # Filling in the missing canonical identity is a repair, not a reroute.
         return CANONICALIZATION
 
     return REASSIGNMENT

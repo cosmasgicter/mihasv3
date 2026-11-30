@@ -15,6 +15,7 @@ Covers the two pure/structural halves of task 6.4:
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from types import SimpleNamespace
 
@@ -155,6 +156,92 @@ class TestClassifySelectionChange:
     def test_display_comparison_ignores_case_and_padding(self):
         app = _application(program="  diploma in NURSING ", institution="school a")
         assert classify_selection_change(app, _snapshot()) == UNCHANGED
+
+
+# --- Partially assigned drafts (fixall F2.1, finding W4-R1-3) --------------------------
+#
+# A draft holding one to three of its four canonical ids. Before F2.1 every such
+# draft was a REASSIGNMENT, so one with any payment row was refused at Continue
+# (ASSIGNMENT_LOCKED_BY_PAYMENT) although its programme and intake had not moved.
+# Decided 2026-11-30 under the owner's full approval: such a draft is classified
+# CANONICALIZATION, as a legacy draft already is, when every id it holds equals the
+# target's and each of programme, intake and school is the same (by its id where the
+# draft holds one, an offering id naming both the programme and the school, and by its
+# display snapshot where it holds none).
+
+ID_COLUMNS = ("institution_ref_id", "canonical_program_id", "program_offering_id", "intake_ref_id")
+#: Every partial shape: the ids the draft holds, 1 to 3 of the 4 (14 shapes).
+PARTIAL_SHAPES = [held for size in (1, 2, 3) for held in itertools.combinations(ID_COLUMNS, size)]
+#: The display snapshot and the ids that name the same dimension.
+DIMENSIONS = {
+    "program": ("canonical_program_id", "program_offering_id"),
+    "intake": ("intake_ref_id",),
+    "institution": ("institution_ref_id", "program_offering_id"),
+}
+OTHER_DISPLAY = {"program": "Diploma in Pharmacy", "intake": "July 2027", "institution": "School B"}
+
+
+def _shape_id(held) -> str:
+    return "+".join(column.replace("_ref_id", "").replace("_id", "") for column in held)
+
+
+def _partial(held, **overrides):
+    cleared = {column: None for column in ID_COLUMNS if column not in held}
+    cleared.update(overrides)
+    return _application(**cleared)
+
+
+class TestPartiallyAssignedDraft:
+    @pytest.mark.parametrize("held", PARTIAL_SHAPES, ids=_shape_id)
+    def test_same_selection_with_ids_missing_is_canonicalization(self, held):
+        assert classify_selection_change(_partial(held), _snapshot()) == CANONICALIZATION
+
+    def test_programme_and_intake_without_offering_or_school_is_canonicalization(self):
+        """The W4-R1-3 cohort: programme and intake ids, no offering, no school."""
+        app = _partial(("canonical_program_id", "intake_ref_id"))
+        assert classify_selection_change(app, _snapshot()) == CANONICALIZATION
+
+    @pytest.mark.parametrize(
+        ("held", "moved"),
+        [(held, column) for held in PARTIAL_SHAPES for column in held],
+        ids=lambda value: _shape_id(value) if isinstance(value, tuple) else value,
+    )
+    def test_a_held_id_that_disagrees_with_the_target_is_reassignment(self, held, moved):
+        app = _partial(held, **{moved: str(uuid.uuid4())})
+        assert classify_selection_change(app, _snapshot()) == REASSIGNMENT
+
+    @pytest.mark.parametrize(
+        ("held", "dimension"),
+        [
+            (held, dimension)
+            for held in PARTIAL_SHAPES
+            for dimension, naming_ids in DIMENSIONS.items()
+            if not set(naming_ids) & set(held)
+        ],
+        ids=lambda value: _shape_id(value) if isinstance(value, tuple) else value,
+    )
+    def test_another_choice_named_by_a_display_without_an_id_is_reassignment(self, held, dimension):
+        """No id names this dimension, so its display snapshot is the student's
+        choice; naming another programme, intake or school is a real move (another
+        school under the same programme name keeps the cross-tenant protection)."""
+        app = _partial(held, **{dimension: OTHER_DISPLAY[dimension]})
+        assert classify_selection_change(app, _snapshot()) == REASSIGNMENT
+
+    @pytest.mark.parametrize(
+        ("held", "dimension"),
+        [
+            (held, dimension)
+            for held in PARTIAL_SHAPES
+            for dimension, naming_ids in DIMENSIONS.items()
+            if set(naming_ids) & set(held)
+        ],
+        ids=lambda value: _shape_id(value) if isinstance(value, tuple) else value,
+    )
+    def test_a_held_id_decides_its_dimension_over_a_drifted_display(self, held, dimension):
+        """As for a fully assigned row (a catalogue rename), an id that equals the
+        target decides its dimension; only the snapshot is refreshed."""
+        app = _partial(held, **{dimension: OTHER_DISPLAY[dimension]})
+        assert classify_selection_change(app, _snapshot()) == CANONICALIZATION
 
 
 class TestDependentAnswerFields:
