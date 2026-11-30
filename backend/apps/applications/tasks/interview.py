@@ -25,15 +25,18 @@ def interview_auto_complete_task(self):
         return
     try:
         from apps.applications.models import ApplicationInterview
+        from apps.common.outage_recovery import recorded_window
 
         logger.info("interview_auto_complete_task: starting")
         now = timezone.now()
-        ids = list(
-            ApplicationInterview.objects.filter(
-                status="scheduled",
-                scheduled_at__lt=now,
-            ).values_list("id", flat=True)[:500]
-        )
+        past = ApplicationInterview.objects.filter(status="scheduled", scheduled_at__lt=now)
+        # An interview whose time fell while the platform was offline did not take
+        # place; outage_recovery reports it for rescheduling, and it is never
+        # marked completed (fixall F1.3, decided 2026-11-30).
+        window = recorded_window()
+        if window is not None:
+            past = past.exclude(scheduled_at__gte=window.outage_start, scheduled_at__lt=window.first_boot)
+        ids = list(past.values_list("id", flat=True)[:500])
 
         count = 0
         if ids:

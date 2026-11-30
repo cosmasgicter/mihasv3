@@ -19,7 +19,24 @@ MAX_DRAFTS_PER_RUN = 50
 EXPIRY_AGE_DAYS = 30
 
 
-def _cannot_expire(expiry_cutoff) -> Q:
+def _idle_before(cutoff, window=None) -> Q:
+    """Drafts whose idle time started before ``cutoff``.
+
+    Idle time normally starts at ``updated_at``. After an outage recovery
+    (``manage.py outage_recovery --apply``, fixall F1.3, decided 2026-11-30 under
+    the owner's full approval) it starts at the recorded first boot for a draft
+    last active inside the outage, so a draft does not expire for time the
+    platform was offline. No draft row is written for this: ``window`` is the
+    recorded recovery, read once per run.
+    """
+    idle = Q(updated_at__lt=cutoff)
+    if window is not None and window.first_boot >= cutoff:
+        # Their idle time starts at the first boot, which is not before ``cutoff``.
+        idle &= ~Q(updated_at__gte=window.draft_floor_from, updated_at__lt=window.first_boot)
+    return idle
+
+
+def _cannot_expire(expiry_cutoff, window=None) -> Q:
     """Drafts old enough to expire that the database would refuse to expire.
 
     Spec B task 6.5 (option B, decided 2026-11-21 under the owner's full
@@ -38,14 +55,14 @@ def _cannot_expire(expiry_cutoff) -> Q:
         | Q(program_offering__isnull=True)
         | Q(intake_ref__isnull=True)
     )
-    return Q(updated_at__lt=expiry_cutoff, assignment_quarantined=False) & missing_an_id
+    return _idle_before(expiry_cutoff, window) & Q(assignment_quarantined=False) & missing_an_id
 
 
-def _count_unexpirable_drafts(application_model, expiry_cutoff):
+def _count_unexpirable_drafts(application_model, expiry_cutoff, window=None):
     """How many drafts this run skips because they cannot expire (log only)."""
     try:
         return application_model.objects.filter(
-            _cannot_expire(expiry_cutoff), status="draft"
+            _cannot_expire(expiry_cutoff, window), status="draft"
         ).count()
     except Exception:  # noqa: BLE001 - a count for the log must never stop the sweep
         logger.warning("draft_expiry_reminder_task: could not count unassigned drafts", exc_info=True)
@@ -118,6 +135,7 @@ def draft_expiry_reminder_task(self):
             transition_applications_bulk,
         )
         from apps.common.models import Notification
+        from apps.common.outage_recovery import recorded_window
         from apps.common.outbox import create_notifications_bulk, queue_emails_bulk
 
         logger.info("draft_expiry_reminder_task: starting")
@@ -125,17 +143,23 @@ def draft_expiry_reminder_task(self):
         now = timezone.now()
         seven_days_ago = now - timedelta(days=7)
         expiry_cutoff = now - timedelta(days=EXPIRY_AGE_DAYS)
+        # After an outage recovery, idle time for drafts last active inside the
+        # outage counts from the first boot (fixall F1.3).
+        window = recorded_window()
+
+        def idle_since(app):
+            return window.draft_idle_since(app.updated_at) if window is not None else app.updated_at
 
         # Drafts that cannot expire (unassigned, 30+ days) are kept out of the
         # slice, so they can never fill it and starve the drafts that can.
         stale_drafts = list(
             Application.objects.filter(
-                ~_cannot_expire(expiry_cutoff),
+                ~_cannot_expire(expiry_cutoff, window),
+                _idle_before(seven_days_ago, window),
                 status="draft",
-                updated_at__lt=seven_days_ago,
             )[:MAX_DRAFTS_PER_RUN]
         )
-        skipped_unassigned = _count_unexpirable_drafts(Application, expiry_cutoff)
+        skipped_unassigned = _count_unexpirable_drafts(Application, expiry_cutoff, window)
         if skipped_unassigned:
             logger.info(
                 "draft_expiry_reminder_task: skipped %d unassigned draft(s) older than %d days "
@@ -149,7 +173,7 @@ def draft_expiry_reminder_task(self):
         expiring_drafts = []
         reminder_drafts = []
         for app in stale_drafts:
-            if (now - app.updated_at).days >= EXPIRY_AGE_DAYS:
+            if (now - idle_since(app)).days >= EXPIRY_AGE_DAYS:
                 expiring_drafts.append(app)
             else:
                 reminder_drafts.append(app)
@@ -216,8 +240,10 @@ def draft_expiry_reminder_task(self):
                 if dedup_key in already_sent:
                     continue
 
+                # The message states the real time since the last update; the
+                # expiry countdown runs from when the idle time started.
                 days_since_update = (now - app.updated_at).days
-                days_until_expiry = 30 - days_since_update
+                days_until_expiry = EXPIRY_AGE_DAYS - (now - idle_since(app)).days
                 if days_until_expiry <= 3:
                     urgency_msg = (
                         f" Your draft will expire in {days_until_expiry} "
