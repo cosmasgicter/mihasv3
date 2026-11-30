@@ -41,11 +41,9 @@ test('the documents list and the opener states are accessible at 390x844', async
   gate.allowConsole('https://pay.lenco.co/js/v1/inline.js');
   // The opener's not-found state is reached by asking for a document that does not exist:
   // the 404 on its signing call, and the browser's one console line about it, are the
-  // asserted error path of this spec and nothing else. The line ends "(Not Found)" over
-  // HTTP/1.1 (the harness edge) and "()" over HTTP/2, which has no reason phrase (a
-  // production edge, measured in the finish-2026-11-21 W5 rehearsal).
+  // asserted error path of this spec and nothing else.
   gate.allowRequest(/\/api\/v1\/documents\/[0-9a-f-]{36}\/signed-url\/$/);
-  gate.allowConsole(/Failed to load resource: the server responded with a status of 404 \((Not Found)?\)/);
+  gate.allowConsole('Failed to load resource: the server responded with a status of 404 (Not Found)');
   const student = await registerAndSignInOnPage(page, 'a11y');
   const { applicationId } = await prepareDraft(student, { grades: true, documents: true, deferPayment: true });
   const submit = await student.ctx.post(`/api/v1/applications/${applicationId}/submit/`, {

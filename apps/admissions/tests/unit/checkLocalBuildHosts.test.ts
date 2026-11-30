@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { findOutsideHosts, hostOf, isStackHost } from '../../../../scripts/check-local-build-hosts'
 
 // Task 3.7 (R1.3, R1.9, R1.11): the static outside-host check on a built index.html.
@@ -24,33 +24,6 @@ describe('isStackHost', () => {
     '[fe80::1]',
     '[::2]',
   ])('%s does not', (host) => expect(isStackHost(host)).toBe(false))
-})
-
-// A run against a production-shaped stack lists the production names it maps onto loopback
-// (finish-2026-11-21 W5). Unset, nothing is added.
-describe('HARNESS_EXTRA_STACK_HOSTS', () => {
-  const ORIGINAL = process.env.HARNESS_EXTRA_STACK_HOSTS
-  afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.HARNESS_EXTRA_STACK_HOSTS
-    else process.env.HARNESS_EXTRA_STACK_HOSTS = ORIGINAL
-  })
-
-  it('adds exactly the listed names, case and trailing dot aside', () => {
-    process.env.HARNESS_EXTRA_STACK_HOSTS = ' apply.beanola.com, PAY.lenco.co. ,'
-    expect(isStackHost('apply.beanola.com')).toBe(true)
-    expect(isStackHost('Apply.Beanola.COM.')).toBe(true)
-    expect(isStackHost('pay.lenco.co')).toBe(true)
-    for (const host of ['beanola.com', 'x.apply.beanola.com', 'api.beanola.com', 'lenco.co', 'apply.beanola.com.evil.test']) {
-      expect(isStackHost(host), host).toBe(false)
-    }
-  })
-
-  it('adds nothing when unset or empty', () => {
-    delete process.env.HARNESS_EXTRA_STACK_HOSTS
-    expect(isStackHost('apply.beanola.com')).toBe(false)
-    process.env.HARNESS_EXTRA_STACK_HOSTS = ' , '
-    expect(isStackHost('apply.beanola.com')).toBe(false)
-  })
 })
 
 describe('hostOf', () => {

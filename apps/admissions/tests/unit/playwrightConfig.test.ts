@@ -49,32 +49,6 @@ describe('harness playwright configs resolve no outside host', () => {
     expect(HOST_RESOLVER_ARG).toBe(ARG);
   });
 
-  // A run against a production-shaped stack maps named hosts onto loopback ports in front
-  // of the rule (finish-2026-11-21 W5); only loopback targets are accepted.
-  it('HARNESS_HOST_RESOLVER_MAP adds loopback MAP rules, and nothing when unset', async () => {
-    const { hostResolverMapRules } = await import('../harness-e2e/helpers/host-resolver');
-    expect(hostResolverMapRules('')).toEqual([]);
-    expect(hostResolverMapRules('apply.beanola.com=127.0.0.1:18443, API.beanola.com=[::1]:18443')).toEqual([
-      'MAP apply.beanola.com 127.0.0.1:18443',
-      'MAP api.beanola.com [::1]:18443',
-    ]);
-  });
-
-  it.each([
-    'apply.beanola.com=10.0.0.5:443',
-    'apply.beanola.com=example.org:443',
-    'apply.beanola.com=127.0.0.1',
-    'apply.beanola.com=127.0.0.1:0',
-    'apply.beanola.com=127.0.0.1:70000',
-    '*=127.0.0.1:18443',
-    '*.beanola.com=127.0.0.1:18443',
-    'apply.beanola.com=127.0.0.1:18443=x',
-    'apply.beanola.com 127.0.0.1:18443',
-  ])('HARNESS_HOST_RESOLVER_MAP refuses %s', async (raw) => {
-    const { hostResolverMapRules } = await import('../harness-e2e/helpers/host-resolver');
-    expect(() => hostResolverMapRules(raw)).toThrow(/HARNESS_HOST_RESOLVER_MAP/);
-  });
-
   it.each(CONFIGS)('%s sets the argument and no project replaces it', async (specifier) => {
     vi.resetModules();
     const { default: config } = await import(/* @vite-ignore */ specifier);

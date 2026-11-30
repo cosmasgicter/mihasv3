@@ -10,13 +10,7 @@ import { tenantOrigin } from '../helpers/api';
 
 /** The seeded school host the gate registers on (an example tenant, not the platform). */
 export const GATE_TENANT_HOST = 'mihas.localhost';
-/**
- * Where the mobile journey runs. On the harness, the seeded school's own host. A
- * production-shaped stack serves only its app, API and jobs hosts (the production
- * Caddyfile has no tenant site), so a run against one sets `JOURNEY_GATE_ORIGIN` to its app
- * origin, the shared portal, where the same programme and intake route to the same school.
- */
-export const GATE_ORIGIN = process.env.JOURNEY_GATE_ORIGIN?.replace(/\/$/, '') || tenantOrigin(GATE_TENANT_HOST);
+export const GATE_ORIGIN = tenantOrigin(GATE_TENANT_HOST);
 /** A phone in the local format the registration form must accept (R8-b). */
 export const GATE_PHONE_LOCAL = '0971234567';
 export const GATE_PASSWORD = 'HarnessStudent123';
