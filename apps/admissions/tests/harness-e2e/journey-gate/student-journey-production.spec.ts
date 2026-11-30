@@ -7,7 +7,10 @@
  *   - Links live as long as the server signs them for: `JOURNEY_LINK_LIFETIME_SECONDS`,
  *     900 by default (production's `S3_SIGNED_URL_TTL_SECONDS` default). Step 7 checks
  *     that lifetime on every signed URL, and step 8 waits it out before it checks that
- *     the old link is refused and View still works (about 16 minutes at 900 s).
+ *     the old link is refused and View still works (about 16 minutes at 900 s). At most
+ *     1320 s: the run's whole budget must fit inside the student's 30-minute access token,
+ *     which nothing renews before step 11 (`MAX_LINK_LIFETIME_SECONDS`, fixall F1-R2-3).
+ *     For the same reason the machine that runs it must not sleep during the wait.
  *   - Storage is outside the stack: `HARNESS_STORAGE_ORIGIN` names it (for example the
  *     R2 endpoint), and the run lists its host in `HARNESS_EXTRA_STACK_HOSTS`. The browser
  *     reaches it through the system resolver when `HARNESS_HOST_RESOLVER_PASS` lists it,
@@ -22,7 +25,7 @@
  * creates are in `docs/runbooks/new-server-deploy.md`, section 7.
  */
 import { test } from './gate-fixtures';
-import { JOURNEY_BASE_TIMEOUT_MS, productionJourneyOptions, runStudentJourney } from './studentJourney';
+import { journeyTimeoutMs, productionJourneyOptions, runStudentJourney } from './studentJourney';
 
 const options = productionJourneyOptions();
 
@@ -33,8 +36,9 @@ test('Spec A 6.3: a student registers, uploads, reopens a document after its lin
   browser,
   watchContext,
 }, testInfo) => {
-  // The gate's budget, plus the wait for the first link to expire and a minute of margin.
-  test.setTimeout(JOURNEY_BASE_TIMEOUT_MS + (options.linkLifetimeSeconds + 60) * 1000);
+  // The gate's budget, plus the wait for the first link to expire and a minute of margin;
+  // no more than the 30-minute access token step 1 receives (MAX_LINK_LIFETIME_SECONDS).
+  test.setTimeout(journeyTimeoutMs(options.linkLifetimeSeconds));
   console.log(
     `[journey-production] link lifetime ${options.linkLifetimeSeconds} s; school ${JSON.stringify(options.school.name)}; ` +
       `the records this run creates belong to a student under @${options.emailDomain}`,

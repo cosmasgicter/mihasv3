@@ -40,7 +40,7 @@ import {
 } from './journey-steps';
 import { escapeRegExp, type JourneyOptions } from './journeyOptions';
 
-export { productionJourneyOptions } from './journeyOptions';
+export { JOURNEY_BASE_TIMEOUT_MS, journeyTimeoutMs, productionJourneyOptions } from './journeyOptions';
 export type { JourneyOptions, JourneySchool } from './journeyOptions';
 
 /** 1 Mbit/s in bytes per second, as CDP takes it. */
@@ -59,9 +59,6 @@ export const GATE_JOURNEY: JourneyOptions = {
     staffPassword: STAFF_PASSWORD,
   },
 };
-
-/** The time the journey needs beyond its link-lifetime wait (the gate's own budget). */
-export const JOURNEY_BASE_TIMEOUT_MS = 420_000;
 
 export interface JourneyFixtures {
   page: Page;

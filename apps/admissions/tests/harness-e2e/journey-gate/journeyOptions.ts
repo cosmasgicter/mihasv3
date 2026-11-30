@@ -30,6 +30,33 @@ export interface JourneyOptions {
 /** Production's signed-URL lifetime (`S3_SIGNED_URL_TTL_SECONDS` default). */
 export const PRODUCTION_LINK_LIFETIME_SECONDS = 900;
 
+/** The time the journey needs beyond its link-lifetime wait (the gate's own budget). */
+export const JOURNEY_BASE_TIMEOUT_MS = 420_000;
+
+/** The margin the production run's timeout adds to its link-lifetime wait. */
+export const LINK_WAIT_MARGIN_SECONDS = 60;
+
+/**
+ * The student's access token lasts 30 minutes (`SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"]` in
+ * `backend/config/settings/base.py`, also the access cookie's max-age), and nothing renews
+ * the one step 1's registration issues before step 11 restores the session. Once it lapses,
+ * the notification bell's next poll answers 401, and the harness gate fails the run on it.
+ */
+export const ACCESS_TOKEN_LIFETIME_SECONDS = 1800;
+
+/**
+ * The longest link lifetime the production run accepts (fixall F1-R2-3): at this lifetime
+ * its whole time budget, `journeyTimeoutMs`, fits inside the access token's 30 minutes, so
+ * the token step 1 receives outlives every request the run makes before step 11.
+ */
+export const MAX_LINK_LIFETIME_SECONDS =
+  ACCESS_TOKEN_LIFETIME_SECONDS - JOURNEY_BASE_TIMEOUT_MS / 1000 - LINK_WAIT_MARGIN_SECONDS;
+
+/** The production run's test timeout: the gate's budget, the link-lifetime wait and the margin. */
+export function journeyTimeoutMs(linkLifetimeSeconds: number): number {
+  return JOURNEY_BASE_TIMEOUT_MS + (linkLifetimeSeconds + LINK_WAIT_MARGIN_SECONDS) * 1000;
+}
+
 export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -51,7 +78,8 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
  * tenant: Spec A task 6.3 uses a dedicated test institution and accounts agreed with the
  * owner, so the school, intake, prefix and staff account must be named.
  *
- *   JOURNEY_LINK_LIFETIME_SECONDS  the server's signed-URL lifetime; default 900, production's
+ *   JOURNEY_LINK_LIFETIME_SECONDS  the server's signed-URL lifetime, from 10 to
+ *                                  MAX_LINK_LIFETIME_SECONDS (1320); default 900, production's
  *   JOURNEY_SCHOOL_NAME            the test institution's display name (step 2)
  *   JOURNEY_INTAKE_OPTION          the intake's option text, matched as written (step 2)
  *   JOURNEY_PROGRAMME_OPTION       the programme's option text; the first listed when unset
@@ -66,6 +94,14 @@ export function productionJourneyOptions(env: NodeJS.ProcessEnv = process.env): 
     throw new Error(
       'JOURNEY_LINK_LIFETIME_SECONDS must be a whole number from 10 to 3600, the range of the server\'s ' +
         `S3_SIGNED_URL_TTL_SECONDS (got ${JSON.stringify(rawLifetime)})`,
+    );
+  }
+  if (lifetime > MAX_LINK_LIFETIME_SECONDS) {
+    throw new Error(
+      `JOURNEY_LINK_LIFETIME_SECONDS is ${lifetime}, above ${MAX_LINK_LIFETIME_SECONDS}: step 8 would wait past the ` +
+        `student's ${ACCESS_TOKEN_LIFETIME_SECONDS / 60}-minute access token, and the notification poll's 401 fails ` +
+        'the run. Run it against a server whose S3_SIGNED_URL_TTL_SECONDS is at most ' +
+        `${MAX_LINK_LIFETIME_SECONDS} (docs/runbooks/new-server-deploy.md, section 7).`,
     );
   }
   const programme = env.JOURNEY_PROGRAMME_OPTION?.trim();

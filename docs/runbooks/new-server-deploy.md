@@ -604,10 +604,23 @@ curl -sS -o /dev/null -D - -X OPTIONS https://<API_HOST>/api/v1/applications/ \
   journey gate's steps against the production edge with production's settings: it checks
   the link lifetime the server signs for (`JOURNEY_LINK_LIFETIME_SECONDS`, default 900) and
   waits it out before it reopens a document (about 16 minutes), it reads documents from the
-  storage host outside the stack, and it resets no rate-limit counter. First agree with the
-  owner on a dedicated test institution with a programme and an intake, a staff account
-  that may approve there, and how the records the run creates are cleaned up (Spec A task
-  6.3). Then, from a checkout of the commit, in the pinned browser image the harness uses:
+  storage host outside the stack, and it resets no rate-limit counter.
+
+  The link lifetime may be at most 1320 seconds (22 minutes), so the run needs a server
+  whose `S3_SIGNED_URL_TTL_SECONDS` is no longer; production's default of 900 is. The
+  access token the student receives at registration lasts 30 minutes, nothing renews it
+  before the run's step 11, and the run's whole time budget (7 minutes, plus the link
+  lifetime, plus a minute) must end inside it. Past it, the notification bell's next poll
+  answers 401 and the run fails on that, so the variant refuses a longer lifetime. For the
+  same reason, keep the machine that runs it awake for the whole run, for example under
+  `systemd-inhibit --what=sleep:idle --mode=block` on a Linux host (on GNOME also
+  `gnome-session-inhibit --inhibit=suspend --inhibit=idle`): a suspend during the wait
+  outlives the token the same way (rehearsal, section 9).
+
+  First agree with the owner on a dedicated test institution with a programme and an
+  intake, a staff account that may approve there, and how the records the run creates are
+  cleaned up (Spec A task 6.3). Then, from a checkout of the commit, in the pinned browser
+  image the harness uses:
 
   ```bash
   cd apps/admissions

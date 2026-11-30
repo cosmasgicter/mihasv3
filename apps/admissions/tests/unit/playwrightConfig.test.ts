@@ -194,4 +194,34 @@ describe('productionJourneyOptions', () => {
       /JOURNEY_LINK_LIFETIME_SECONDS/,
     );
   });
+
+  // fixall F1-R2-3: the access token step 1 receives lasts 30 minutes and nothing renews it
+  // before step 11, so step 8's wait must end well inside it; past it, the notification
+  // poll's 401 fails the run on the harness gate (the 2026-11-30 rehearsal, after a suspend).
+  it.each(['1321', '1800', '3600'])('refuses a link lifetime the access token would not outlive: %s', async (raw) => {
+    const { productionJourneyOptions } = await import('../harness-e2e/journey-gate/journeyOptions');
+    expect(() => productionJourneyOptions({ ...ENV, JOURNEY_LINK_LIFETIME_SECONDS: raw })).toThrow(
+      /JOURNEY_LINK_LIFETIME_SECONDS is \d+, above 1320: .*access token/,
+    );
+  });
+
+  it('accepts 1320 s, at which the whole run fits inside the access token', async () => {
+    const options = await import('../harness-e2e/journey-gate/journeyOptions');
+    expect(options.productionJourneyOptions({ ...ENV, JOURNEY_LINK_LIFETIME_SECONDS: '1320' }).linkLifetimeSeconds).toBe(1320);
+    expect(options.MAX_LINK_LIFETIME_SECONDS).toBe(1320);
+    const tokenMs = options.ACCESS_TOKEN_LIFETIME_SECONDS * 1000;
+    expect(options.journeyTimeoutMs(options.MAX_LINK_LIFETIME_SECONDS)).toBeLessThanOrEqual(tokenMs);
+    expect(options.journeyTimeoutMs(options.MAX_LINK_LIFETIME_SECONDS + 1)).toBeGreaterThan(tokenMs);
+    expect(options.journeyTimeoutMs(900)).toBe(options.JOURNEY_BASE_TIMEOUT_MS + 960_000);
+  });
+
+  it("mirrors the backend's access-token lifetime", async () => {
+    const { ACCESS_TOKEN_LIFETIME_SECONDS } = await import('../harness-e2e/journey-gate/journeyOptions');
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const settings = readFileSync(resolve(__dirname, '../../../../backend/config/settings/base.py'), 'utf8');
+    const lifetime = /"ACCESS_TOKEN_LIFETIME":\s*timedelta\(minutes=(\d+)\)/.exec(settings);
+    expect(lifetime, 'SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"] in backend/config/settings/base.py').not.toBeNull();
+    expect(Number(lifetime![1]) * 60).toBe(ACCESS_TOKEN_LIFETIME_SECONDS);
+  });
 });
