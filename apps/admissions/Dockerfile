@@ -49,6 +49,11 @@ WORKDIR /repo/apps/admissions
 RUN bun run build
 
 # jobs-ops operator dashboard — same image, served by Caddy at jobs.<domain>.
+# Off unless the build passes VITE_JOBS_OPS_ENABLED=true (fixall F1.7). The deploy
+# workflow does not pass it while decision D1 freezes jobs-ops, so the jobs site shows
+# "Jobs-ops is not enabled" and calls no API.
+ARG VITE_JOBS_OPS_ENABLED
+ENV VITE_JOBS_OPS_ENABLED=$VITE_JOBS_OPS_ENABLED
 WORKDIR /repo/apps/jobs-ops
 RUN bun run build
 

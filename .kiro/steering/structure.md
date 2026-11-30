@@ -112,7 +112,7 @@ Each spec directory under `.kiro/specs/` has a `.config.kiro` JSON file. When a 
 
 | Path | Purpose |
 |------|---------|
-| `apps/jobs-ops/src/app/` | App shell, providers, router, and `FeatureGate` / `JobsOpsNotEnabled` (the flag-off state, task 12.2) |
+| `apps/jobs-ops/src/app/` | App shell, providers, router, and `FeatureGate` / `JobsOpsNotEnabled` (the flag-off state, task 12.2; also the build-off state that `App` renders without `VITE_JOBS_OPS_ENABLED=true`, fixall F1.7) |
 | `apps/jobs-ops/src/app/layout/` | Shell layout and navigation |
 | `apps/jobs-ops/src/components/ui/` | Shared UI primitives |
 | `apps/jobs-ops/src/features/` | Route-level feature slices |

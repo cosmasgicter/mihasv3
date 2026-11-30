@@ -85,10 +85,12 @@ DOCUMENT_EXTRACT_RATE_LIMITS = True
 # setting, then 1.0.
 REQUEST_METRIC_SAMPLE_RATE = 0.1
 
-# CORS — production frontend only (explicit origins, no regexes)
+# CORS — production frontend only (explicit origins, no regexes). The jobs-ops origin is
+# left out while decision D1 freezes jobs-ops (least privilege, fixall F1.7): its SPA is
+# built to show "not enabled" without calling the API.
 CORS_ALLOWED_ORIGINS = split_csv_env(  # noqa: F405
     "CORS_ALLOWED_ORIGINS",
-    "https://apply.beanola.com,https://api.beanola.com,https://jobs.beanola.com,https://beanola.com,https://www.beanola.com",
+    "https://apply.beanola.com,https://api.beanola.com,https://beanola.com,https://www.beanola.com",
 )
 CORS_ALLOWED_ORIGIN_REGEXES = []
 CORS_ALLOW_ALL_ORIGINS = False
