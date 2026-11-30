@@ -63,19 +63,15 @@ export async function initiateAdapterCollection(opts: {
  * Tell the adapter a collection was abandoned on purpose, so the drain gate stops
  * waiting for it.
  *
- * There is exactly one state where the platform walks away from an open provider
- * collection: `expired`. `PaymentService.expire_stale` is a **platform** decision
- * about a request that never came back, so after it fires the platform never polls
- * that reference again — and the adapter, which counts a collection as unsettled
- * until a status poll returns something final, would keep reporting it forever. The
- * drain gate would then fail for the one journey whose subject is a payment nobody
- * settles.
+ * Used where a test leaves a collection at the simulator that the platform will
+ * never poll again (a duplicate request whose ledger row is already terminal). The
+ * adapter counts a collection as unsettled until a status poll returns something
+ * final, so it would keep reporting it forever and the drain gate would fail.
  *
  * A real provider closes its own side out eventually. This says the same thing to
  * the simulator, explicitly and per reference: the abandonment is declared, not
  * hidden, and every other collection still has to settle the honest way. It never
- * touches the platform's ledger — the row stays `expired`, which is the point of
- * the journey.
+ * touches the platform's ledger.
  */
 export async function closeAbandonedAdapterCollection(reference: string): Promise<void> {
   const ctx = await adapterContext();
@@ -87,6 +83,29 @@ export async function closeAbandonedAdapterCollection(reference: string): Promis
   expect(
     resp.ok(),
     `the adapter should accept the abandoned-collection declaration for ${reference}`,
+  ).toBeTruthy();
+  await ctx.dispose();
+}
+
+/**
+ * Tell the adapter the provider holds no collection under `reference`, so its
+ * status call answers HTTP 404 from now on.
+ *
+ * Since fixall F1.3 (decided 2026-11-30) the platform's expiry sweep expires a
+ * payment only when the provider confirms it did not complete, and "no collection
+ * under this reference" is that answer: no money can have moved through it. Real
+ * Lenco gives it for a reference it never received, for example a card attempt the
+ * student closed before paying. The adapter marks the reference settled, so the
+ * drain gate does not wait on it. It never touches the platform's ledger.
+ */
+export async function declareNoCollectionAtProvider(reference: string): Promise<void> {
+  const ctx = await adapterContext();
+  const resp = await ctx.post('/__/payment-rule', {
+    data: { reference, final: 'not_found', pending_polls: 0 },
+  });
+  expect(
+    resp.ok(),
+    `the adapter should accept the no-collection declaration for ${reference}`,
   ).toBeTruthy();
   await ctx.dispose();
 }
@@ -163,14 +182,17 @@ async function runHarnessDjangoShell(statements: string[]): Promise<string> {
  * Run the platform's own stale-payment reconciliation sweep against the harness
  * stack, with the age cutoff compressed to zero hours.
  *
- * Task 8.3 needs an `expired` payment in a browser journey, and `expired` is not
- * a provider outcome — no adapter lever can produce it. It is a *platform*
- * decision made by `PaymentService.expire_stale`, which
+ * Task 8.3 needs an `expired` payment in a browser journey. `expired` is a
+ * *platform* decision made by `PaymentService.expire_stale`, which
  * `poll_pending_payments_task` calls every 10 minutes in production with a 24 h
- * cutoff. This runs that exact method through the harness `web` container; the
- * only thing changed is the cutoff, because a required test cannot wait a day.
- * The transition still goes through `_transition` (the sole writer, ADR-007),
- * still audits `payment.expired_by_reconciliation`, and still notifies.
+ * cutoff. Since fixall F1.3 the sweep first asks the provider about each stale
+ * payment and expires one only when the provider has no collection under its
+ * reference ({@link declareNoCollectionAtProvider}); it asks about at most five
+ * per run, oldest first, so a caller may need more than one run. This runs that
+ * exact method through the harness `web` container; the only thing changed is the
+ * cutoff, because a required test cannot wait a day. The transition still goes
+ * through `_transition` (the sole writer, ADR-007), still audits
+ * `payment.expired_by_reconciliation`, and still notifies.
  *
  * Returns the number of payments the sweep expired.
  */

@@ -92,7 +92,7 @@ Celery Beat reads the `CELERY_BEAT_SCHEDULE` from Django settings and dispatches
 | `check_uptime_task` | Every 900 seconds (15 minutes) | Internal health check with email alerts on failure/recovery |
 | `cleanup_stale_sessions_task` | Daily at 02:30 UTC | Purge expired device sessions |
 | `cleanup_audit_logs_task` | Daily at 03:00 UTC | Purge expired audit log records by retention category |
-| `poll_pending_payments_task` | Every 600 seconds (10 minutes) | Poll Lenco API for pending payments, expire payments > 24h |
+| `poll_pending_payments_task` | Every 600 seconds (10 minutes) | Poll Lenco API for pending payments; a payment pending > 24h expires only when the provider has no collection under its reference |
 | `intake_manager_task` | Daily at 04:00 UTC | Ensure ≥2 open intakes exist (Jan/Jul pattern) |
 | `condition_expiry_task` | Daily at 05:00 UTC | Expire overdue admission conditions, trigger auto-rejection |
 | `draft_expiry_reminder_task` | Daily at 06:00 UTC | Remind students about stale drafts, expire at 30 days |

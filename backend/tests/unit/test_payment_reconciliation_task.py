@@ -34,8 +34,10 @@ Validates: Requirements R18.2, R18.5
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
@@ -173,6 +175,26 @@ def _audits_for(entity_id, action):
     )
 
 
+@contextmanager
+def _provider_has_no_collection():
+    """The provider answers HTTP 404 for every reference: nothing was ever collected.
+
+    Since fixall F1.3 (decided 2026-11-30) the sweep asks the provider before it
+    expires a payment, and this is the answer that lets it expire one. Yields the
+    patched status call, so a test can count how often the provider was asked.
+    """
+    from apps.documents.payment_helpers import LENCO_COLLECTION_NOT_FOUND
+
+    with override_settings(
+        LENCO_API_SECRET_KEY="test-secret",
+        LENCO_API_BASE_URL="https://api.lenco.example",
+    ), patch(
+        "apps.documents.payment_service_mixins._verification._call_lenco_collection_status",
+        return_value=(None, LENCO_COLLECTION_NOT_FOUND),
+    ) as provider:
+        yield provider
+
+
 # ---------------------------------------------------------------------------
 # Test 1 — expires all 10 stale rows + writes both audit events per row
 # ---------------------------------------------------------------------------
@@ -180,10 +202,13 @@ def _audits_for(entity_id, action):
 
 @pytest.mark.django_db(transaction=True)
 def test_expire_stale_expires_all_candidates_older_than_cutoff(seed_owner):
-    """10 pending payments aged 25h all expire in one sweep.
+    """10 pending payments aged 25h, which the provider has no record of, all expire.
+
+    Since fixall F1.3 the sweep asks the provider about each one first, at most
+    ``EXPIRY_PROVIDER_CHECKS_PER_RUN`` (5) per run, so two runs expire the ten.
 
     Asserts:
-    - ``expire_stale`` returns 10.
+    - the two runs return 5 and 5.
     - Every Payment is now ``status='expired'``.
     - Each Payment has a ``payment.expired_by_reconciliation`` audit row.
     - Each Payment also has the generic ``payment.transitioned`` audit
@@ -192,6 +217,7 @@ def test_expire_stale_expires_all_candidates_older_than_cutoff(seed_owner):
     Validates: Requirements R18.2, R18.5
     """
     from apps.documents.payment_service import PaymentService
+    from apps.documents.payment_service_mixins._admin import EXPIRY_PROVIDER_CHECKS_PER_RUN
 
     profile = seed_owner["profile"]
 
@@ -200,12 +226,14 @@ def test_expire_stale_expires_all_candidates_older_than_cutoff(seed_owner):
         for _ in range(10)
     ]
 
-    expired_count = PaymentService().expire_stale(
-        older_than_hours=24, batch_cap=50,
-    )
+    with _provider_has_no_collection():
+        runs = [
+            PaymentService().expire_stale(older_than_hours=24, batch_cap=50)
+            for _ in range(2)
+        ]
 
-    assert expired_count == 10, (
-        f"Expected 10 stale payments to be expired; got {expired_count}."
+    assert runs == [EXPIRY_PROVIDER_CHECKS_PER_RUN, 10 - EXPIRY_PROVIDER_CHECKS_PER_RUN], (
+        f"Expected the 10 stale payments to be expired over two runs; got {runs}."
     )
 
     for payment in payments:
@@ -262,25 +290,31 @@ def test_expire_stale_is_idempotent_on_second_run(seed_owner):
     ]
 
     service = PaymentService()
-    first = service.expire_stale(older_than_hours=24, batch_cap=50)
-    assert first == 10
+    with _provider_has_no_collection() as provider:
+        # Two runs expire the ten (at most 5 provider checks per run, fixall F1.3).
+        first = sum(service.expire_stale(older_than_hours=24, batch_cap=50) for _ in range(2))
+        assert first == 10
+        asked_while_expiring = provider.call_count
 
-    # Snapshot the Payment updated_at values and audit row counts AFTER
-    # the first run so the second run can be verified as a pure no-op.
-    first_run_snapshot = {}
-    for payment in payments:
-        payment.refresh_from_db()
-        first_run_snapshot[payment.id] = {
-            "updated_at": payment.updated_at,
-            "status": payment.status,
-        }
-    audit_count_after_first = AuditLog.objects.filter(
-        entity_type="payment",
-    ).count()
+        # Snapshot the Payment updated_at values and audit row counts AFTER
+        # the expiring runs so the next run can be verified as a pure no-op.
+        first_run_snapshot = {}
+        for payment in payments:
+            payment.refresh_from_db()
+            first_run_snapshot[payment.id] = {
+                "updated_at": payment.updated_at,
+                "status": payment.status,
+            }
+        audit_count_after_first = AuditLog.objects.filter(
+            entity_type="payment",
+        ).count()
 
-    second = service.expire_stale(older_than_hours=24, batch_cap=50)
+        second = service.expire_stale(older_than_hours=24, batch_cap=50)
     assert second == 0, (
         f"Expected idempotent second run to return 0; got {second}."
+    )
+    assert provider.call_count == asked_while_expiring, (
+        "An expired payment must not be checked with the provider again."
     )
 
     for payment in payments:
@@ -357,9 +391,10 @@ def test_expire_stale_expires_payment_just_past_cutoff(seed_owner):
         app, profile, age_hours=24 + 1 / 60,
     )
 
-    expired_count = PaymentService().expire_stale(
-        older_than_hours=24, batch_cap=50,
-    )
+    with _provider_has_no_collection():
+        expired_count = PaymentService().expire_stale(
+            older_than_hours=24, batch_cap=50,
+        )
 
     assert expired_count == 1
 
@@ -392,9 +427,10 @@ def test_expire_stale_honours_batch_cap(seed_owner):
     ]
     payment_ids = [payment.id for payment in payments]
 
-    expired_count = PaymentService().expire_stale(
-        older_than_hours=24, batch_cap=3,
-    )
+    with _provider_has_no_collection():
+        expired_count = PaymentService().expire_stale(
+            older_than_hours=24, batch_cap=3,
+        )
     assert expired_count == 3, (
         f"batch_cap=3 must expire exactly 3 rows; expired {expired_count}."
     )
@@ -530,16 +566,17 @@ def test_pending_above_reconcile_min_age_triggers_verify(seed_owner, _clear_task
 
 @pytest.mark.django_db(transaction=True)
 def test_pending_over_24h_expired_first(seed_owner, _clear_task_lock):
-    """A 25-hour-old ``pending`` Payment MUST be expired before verify.
+    """A 25-hour-old ``pending`` Payment is settled by the expiry sweep first.
 
-    The forward-only task calls ``expire_stale()`` first; the expired
-    row then falls out of the pending-window query so
-    ``verify`` is never invoked for it.
+    The forward-only task calls ``expire_stale()`` first. Since fixall F1.3
+    that sweep asks the provider about the stale row (here: no collection
+    under its reference) and expires it; the expired row then falls out of
+    the pending-window query, so the window's verification never asks about
+    it again.
 
     Validates: Requirements R18.2
     """
     from apps.documents import tasks as documents_tasks
-    from apps.documents.payment_service import PaymentService
 
     app = seed_owner["application"]
     profile = seed_owner["profile"]
@@ -547,29 +584,23 @@ def test_pending_over_24h_expired_first(seed_owner, _clear_task_lock):
     # 25 hours old — beyond the 24-hour reconcile cutoff.
     stale_payment = _seed_pending_payment(app, profile, age_hours=25)
 
-    # Use the real ``expire_stale`` so the row is actually transitioned
-    # to ``expired`` and the subsequent pending-window query returns
-    # empty. Patch only ``verify`` so we can assert it is not
-    # called.
-    with patch.object(
-        PaymentService, "verify"
-    ) as mock_verify:
+    # The real ``expire_stale`` and the real ``verify``: the provider answer is
+    # the only thing stubbed, so every provider call can be counted.
+    with _provider_has_no_collection() as provider:
         documents_tasks.poll_pending_payments_task()
 
     stale_payment.refresh_from_db()
     assert stale_payment.status == "expired", (
         f"Stale ``pending`` Payment {stale_payment.id} must be expired "
-        f"before verify; status is {stale_payment.status!r}."
+        f"by the sweep; status is {stale_payment.status!r}."
     )
 
-    # R18.2: expire precedes verify — the expired row never reaches
-    # verify because it is out of the (5 min, 24 h) window.
-    expired_ids = {
-        c.args[0] for c in mock_verify.call_args_list
-    }
-    assert stale_payment.id not in expired_ids, (
-        "verify must not be called for a Payment that expire_stale "
-        "already transitioned to ``expired``."
+    # R18.2: expire precedes the window's verification — the provider is asked
+    # once, by the sweep, and the expired row never reaches the window's
+    # (5 min, 24 h) query.
+    assert provider.call_count == 1, (
+        "The stale payment must be checked with the provider exactly once, by "
+        f"the expiry sweep; the provider was asked {provider.call_count} times."
     )
 
     # Expiry audit trail is the same one asserted by tests 1 and 2.

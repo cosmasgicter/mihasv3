@@ -92,8 +92,10 @@ EXPIRED_STATUSES: tuple[str, ...] = ("expired",)
 
 #: The reconciliation sweep's own cutoff (``PaymentService.expire_stale``
 #: default, dispatched by ``poll_pending_payments_task``). A ``pending`` row
-#: older than this should already have been expired by the sweep, so its
-#: presence is an operational signal rather than a normal wait.
+#: older than this is one the sweep has asked the provider about without an
+#: answer that settles it (since fixall F1.3 it expires a payment only when the
+#: provider has no collection under its reference), so its presence is an
+#: operational signal rather than a normal wait.
 RECONCILIATION_STALE_HOURS = 24
 
 #: Group-level reconciliation verdicts, most severe first. Derived, never stored.

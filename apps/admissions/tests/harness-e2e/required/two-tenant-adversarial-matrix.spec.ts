@@ -1018,10 +1018,12 @@ test("F6 provider delay: a slow collection is a wait, not a failure, and no seco
    * at `unsettled_payment_collections: 1` for the rest of the file while the ledger
    * held exactly one `successful` row.
    *
-   * `closeAbandonedAdapterCollection` is the honest way to say that — the same
-   * declaration task 8.3 added for the `expired` journey. The abandonment is
-   * declared per reference rather than hidden, and every other collection in this
-   * file still has to settle the ordinary way.
+   * `closeAbandonedAdapterCollection` is the honest way to say that. (Task 8.3
+   * added it for the `expired` journey, which since fixall F1.3 declares the
+   * collection gone at the provider instead, because the expiry sweep now asks
+   * the provider first.) The abandonment is declared per reference rather than
+   * hidden, and every other collection in this file still has to settle the
+   * ordinary way.
    */
   await closeAbandonedAdapterCollection(reference);
 

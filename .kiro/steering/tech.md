@@ -441,7 +441,7 @@ When the intake deadline has passed, `IntakeEnforcer.check_submission()` checks 
 
 ### Payment Retry Limits
 
-`PaymentService.initiate_payment()` enforces a maximum of 5 payment attempts per application (excluding expired payments older than 7 days). The `poll_pending_payments_task` expires payments pending > 24 hours. Forward-only transitions include `pending → expired`.
+`PaymentService.initiate_payment()` enforces a maximum of 5 payment attempts per application (excluding expired payments older than 7 days). The `poll_pending_payments_task` runs `PaymentService.expire_stale` on payments pending > 24 hours, which asks the provider first through `verify` (fixall F1.3, decided 2026-11-30): successful and failed answers settle the payment, an unreachable provider or a still-pending collection leaves it pending, and only "no collection under this reference" (HTTP 404) or a payment with no provider reference expires it. At most 5 such checks per run, taken out of the poll's batch of 10. Forward-only transitions include `pending → expired`.
 
 ### Batch Operation Safety
 
@@ -461,7 +461,7 @@ Celery Beat runs as one dedicated instance (exactly 1, to avoid duplicate dispat
 | `cleanup_stale_sessions_task` | Daily at 02:30 UTC | Deactivate expired device sessions |
 | `cleanup_audit_logs_task` | Daily at 03:00 UTC | Purge expired audit log records and CSRF tokens: standard retention 90 days, security retention 365 days |
 | `cleanup_idempotency_keys_task` | Daily at 03:00 UTC | Purge expired idempotency key records |
-| `poll_pending_payments_task` | Every 600 seconds (10 minutes) | Polls Lenco API for pending payments, expires payments > 24h, max 50 per run |
+| `poll_pending_payments_task` | Every 600 seconds (10 minutes) | Polls Lenco API for pending payments; a payment pending > 24h expires only when the provider has no collection under its reference (asked first, at most 5 per run) |
 | `process_pending_emails_task` | Every 120 seconds (2 minutes) | Sweep stale pending EmailQueue rows |
 | `intake_manager_task` | Daily at 04:00 UTC | Ensures at least 2 open intakes exist following the Jan/Jul pattern |
 | `condition_expiry_task` | Daily at 05:00 UTC | Expires overdue admission conditions, triggers auto-rejection |

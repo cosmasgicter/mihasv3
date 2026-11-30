@@ -59,7 +59,7 @@ import {
   uploadDocument,
   type AuthedContext,
 } from '../helpers/api';
-import { closeAbandonedAdapterCollection, runReconciliationExpirySweep } from '../helpers/ops';
+import { declareNoCollectionAtProvider, runReconciliationExpirySweep } from '../helpers/ops';
 
 /** Adapter levers, named so a journey reads as intent rather than a magic number. */
 const PHONE = {
@@ -817,30 +817,30 @@ test.describe('Student payment ownership split (R12.3)', () => {
       )
       .toBe('pending');
 
-    // `expired` is a platform decision, not a provider outcome: no adapter lever
-    // can produce it. This runs the same `PaymentService.expire_stale` that
-    // `poll_pending_payments_task` runs every 10 minutes, with the 24 h cutoff
-    // compressed to zero because a required test cannot wait a day.
-    const expiredCount = await runReconciliationExpirySweep();
-    expect(expiredCount, 'the sweep should expire the open attempt').toBeGreaterThanOrEqual(1);
+    // `expired` is a platform decision, made by the same `PaymentService.expire_stale`
+    // that `poll_pending_payments_task` runs every 10 minutes (24 h cutoff, compressed
+    // to zero here because a required test cannot wait a day). Since fixall F1.3 the
+    // sweep expires a payment only when the provider confirms it did not complete, so
+    // the provider is first told it holds no collection under this reference (the
+    // answer real Lenco gives for a collection it never received). The adapter then
+    // has nothing left to settle for it, so the drain gate does not wait on it.
+    const [openRow] = await readPaymentRows(page.request, applicationId);
+    expect(
+      openRow?.transaction_reference,
+      'the open attempt should carry the provider reference the sweep asks about',
+    ).toBeTruthy();
+    await declareNoCollectionAtProvider(String(openRow.transaction_reference));
+    // The sweep asks the provider about at most five payments per run, oldest first,
+    // so it runs until it has reached this one.
     await expect
       .poll(
-        async () => (await readPaymentRows(page.request, applicationId))[0]?.status ?? 'none',
-        { timeout: 60_000, message: 'the swept attempt should read expired' },
+        async () => {
+          await runReconciliationExpirySweep();
+          return (await readPaymentRows(page.request, applicationId))[0]?.status ?? 'none';
+        },
+        { timeout: 120_000, message: 'the swept attempt should read expired' },
       )
       .toBe('expired');
-
-    // The platform has now walked away from an open provider collection — which is
-    // what `expired` *means*, and the only place in this file where it happens. The
-    // simulator is told so explicitly, because otherwise it would go on reporting a
-    // collection nobody will ever poll again and the drain gate would fail the one
-    // journey whose subject is exactly that (see `closeAbandonedAdapterCollection`).
-    const [expiredRow] = await readPaymentRows(page.request, applicationId);
-    expect(
-      expiredRow?.transaction_reference,
-      'the expired row should carry the provider reference it abandoned',
-    ).toBeTruthy();
-    await closeAbandonedAdapterCollection(String(expiredRow.transaction_reference));
 
     const target = await openPaymentPage(page, applicationId);
     await expect(target).toHaveAttribute('data-payment-ui-state', 'expired');

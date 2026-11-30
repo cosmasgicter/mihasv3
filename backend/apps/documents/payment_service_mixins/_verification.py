@@ -23,6 +23,7 @@ from apps.documents.payment_constants import (
     _LENCO_TIMEOUT,
 )
 from apps.documents.payment_helpers import (
+    LENCO_COLLECTION_NOT_FOUND,
     _call_lenco_collection_status,
 )
 from apps.documents.payment_types import (
@@ -109,6 +110,7 @@ class PaymentVerificationMixin:
                 lenco_reference=None,
                 payment_method=None,
                 error="PROVIDER_UNAVAILABLE",
+                provider_has_no_collection=error == LENCO_COLLECTION_NOT_FOUND,
             )
 
         lenco_status = str(data.get("status", "")).lower()

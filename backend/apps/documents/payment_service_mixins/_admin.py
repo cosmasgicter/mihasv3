@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
+from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 
 from apps.documents.models import Payment
@@ -23,6 +25,61 @@ from apps.documents.payment_types import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: Provider calls the expiry sweep makes in one run. ``poll_pending_payments_task``
+#: verifies payments from the same per-run batch of at most 10 (R6.1), so the sweep
+#: takes at most half of it and the poll keeps the rest (fixall F1.3).
+EXPIRY_PROVIDER_CHECKS_PER_RUN = 5
+#: A payment the provider has not decided either way is asked about again after
+#: this long, so a few undecided payments cannot take every run's checks.
+EXPIRY_RECHECK_SECONDS = 3600
+_EXPIRY_CHECK_CACHE_KEY = "payment:expiry_check:{}"
+# The poll's ceilings (R6.1, R6.2, ``apps/documents/tasks.py``). Settings overrides
+# are clamped to them, so they can only make the sweep more conservative.
+_POLL_BATCH_CEILING = 10
+_POLL_TIMEOUT_CEILING_SECONDS = 10
+_POLL_RETRIES_CEILING = 2
+
+
+def _clamp(value, low, high, default):
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _expiry_check_budget() -> int:
+    batch = _clamp(
+        getattr(settings, "PAYMENT_POLL_BATCH_SIZE", _POLL_BATCH_CEILING),
+        1, _POLL_BATCH_CEILING, _POLL_BATCH_CEILING,
+    )
+    return min(EXPIRY_PROVIDER_CHECKS_PER_RUN, batch)
+
+
+def _expiry_call_bounds() -> tuple[int, int]:
+    timeout = _clamp(
+        getattr(settings, "PAYMENT_POLL_LENCO_TIMEOUT", _POLL_TIMEOUT_CEILING_SECONDS),
+        1, _POLL_TIMEOUT_CEILING_SECONDS, _POLL_TIMEOUT_CEILING_SECONDS,
+    )
+    retries = _clamp(
+        getattr(settings, "PAYMENT_POLL_LENCO_MAX_RETRIES", _POLL_RETRIES_CEILING),
+        0, _POLL_RETRIES_CEILING, _POLL_RETRIES_CEILING,
+    )
+    return timeout, retries
+
+
+def _checked_recently(payment_id) -> bool:
+    try:
+        return bool(cache.get(_EXPIRY_CHECK_CACHE_KEY.format(payment_id)))
+    except Exception:  # a cache outage must not stop the sweep; ask the provider again
+        return False
+
+
+def _remember_check(payment_id) -> None:
+    try:
+        cache.set(_EXPIRY_CHECK_CACHE_KEY.format(payment_id), 1, timeout=EXPIRY_RECHECK_SECONDS)
+    except Exception:
+        logger.warning("expire_stale: could not record the check of payment %s", payment_id)
 
 
 class PaymentAdminMixin:
@@ -199,24 +256,74 @@ class PaymentAdminMixin:
     def expire_stale(
         self, older_than_hours: int = 24, batch_cap: int = 50
     ) -> int:
-        """Reconcile stale ``pending`` payments to ``expired`` via ``_transition``."""
+        """Expire stale ``pending`` payments the provider confirms did not complete.
+
+        Decided 2026-11-30 under the owner's full approval (fixall F1.3): nothing
+        may expire a payment that may have succeeded. Each candidate (``pending``,
+        older than the cutoff, oldest first) is first checked with the provider
+        through ``verify``, the single verification path:
+
+        * the provider says successful: ``verify`` settles it (``successful``, or
+          left ``pending`` with a risk flag when the integrity gate refuses);
+        * the provider says failed: ``verify`` moves it to ``failed``;
+        * the provider is unreachable or the collection is still pending: it stays
+          ``pending`` and is asked about again after ``EXPIRY_RECHECK_SECONDS``;
+        * the provider has no collection under the reference (HTTP 404): it is
+          ``expired``, because no money can have moved through it;
+        * the payment carries no provider reference: it is ``expired`` without a
+          call, because the provider was never asked to collect anything.
+
+        At most ``EXPIRY_PROVIDER_CHECKS_PER_RUN`` provider calls are made, each
+        with the poll's ceilings (10 s, 2 retries, R6.2). The number made is left
+        on ``self.expiry_provider_checks`` so the poll task can take it out of its
+        own batch (R6.1). Returns the number of payments expired.
+        """
+        from celery.exceptions import SoftTimeLimitExceeded
+
+        self.expiry_provider_checks = 0
         cutoff = timezone.now() - timedelta(hours=older_than_hours)
         candidates = list(
             Payment.objects.filter(
                 status="pending", created_at__lt=cutoff,
             ).order_by("created_at")[:batch_cap]
         )
+        check_budget = _expiry_check_budget()
+        timeout, max_retries = _expiry_call_bounds()
 
         expired = 0
+        settled_by_provider = 0
+        kept_pending = 0
         for payment in candidates:
             try:
-                result = self._transition(
+                if not payment.transaction_reference:
+                    answer = "no_provider_reference"
+                else:
+                    if self.expiry_provider_checks >= check_budget or _checked_recently(payment.id):
+                        continue
+                    self.expiry_provider_checks += 1
+                    result = self.verify(
+                        payment.id,
+                        actor_id=None,
+                        lenco_timeout=timeout,
+                        lenco_max_retries=max_retries,
+                    )
+                    if result.status != "pending":
+                        settled_by_provider += 1
+                        continue
+                    if not result.provider_has_no_collection:
+                        kept_pending += 1
+                        _remember_check(payment.id)
+                        continue
+                    answer = "provider_has_no_collection"
+
+                transition = self._transition(
                     payment,
                     "expired",
                     source="reconciliation",
                     actor=None,
+                    reason=answer,
                 )
-                if result.status == "expired":
+                if transition.status == "expired":
                     expired += 1
                     # Emit the dedicated expired-by-reconciliation audit
                     # on top of the generic ``payment.transitioned`` one.
@@ -227,18 +334,23 @@ class PaymentAdminMixin:
                         {
                             "older_than_hours": older_than_hours,
                             "created_at": payment.created_at.isoformat(),
+                            "provider_answer": answer,
                         },
                     )
                     self._notify_payment_expired(payment)
+            except SoftTimeLimitExceeded:
+                raise
             except Exception:
                 logger.exception(
-                    "expire_stale: failed to expire payment %s — continuing",
+                    "expire_stale: failed to reconcile payment %s — continuing",
                     payment.id,
                 )
 
         logger.info(
-            "expire_stale: processed %d/%d candidates, expired=%d",
-            len(candidates), batch_cap, expired,
+            "expire_stale: %d candidate(s) older than %dh (cap %d); provider checks %d/%d: "
+            "settled by the provider %d, still undecided %d; expired %d",
+            len(candidates), older_than_hours, batch_cap, self.expiry_provider_checks,
+            check_budget, settled_by_provider, kept_pending, expired,
         )
         return expired
 

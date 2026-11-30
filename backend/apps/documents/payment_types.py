@@ -31,7 +31,13 @@ class PaymentInitiationResult:
 
 @dataclass(frozen=True)
 class PaymentVerificationResult:
-    """Returned by ``PaymentService.verify()``."""
+    """Returned by ``PaymentService.verify()``.
+
+    ``provider_has_no_collection`` is True when the provider answered that it has
+    no collection under the payment's reference (HTTP 404). ``error`` is then
+    ``PROVIDER_UNAVAILABLE``, as before, so callers that show the result are
+    unchanged; only the expiry sweep reads the flag (fixall F1.3).
+    """
 
     status: str
     amount: Decimal | None
@@ -39,6 +45,7 @@ class PaymentVerificationResult:
     lenco_reference: str | None
     payment_method: str | None
     error: str | None
+    provider_has_no_collection: bool = False
 
 
 @dataclass(frozen=True)

@@ -180,6 +180,13 @@ def _sanitize_lenco_response(data):
 # Lenco API call helpers
 # ---------------------------------------------------------------------------
 
+#: The error ``_call_lenco_collection_status`` returns when the provider answers
+#: HTTP 404 for the reference: it has no collection under it, so no money can have
+#: moved through it. The only provider answer that lets the expiry sweep expire a
+#: payment (fixall F1.3); every other error means the provider could not answer.
+LENCO_COLLECTION_NOT_FOUND = "Payment provider has no collection with this reference."
+
+
 def _call_lenco_collection_status(
     reference: str,
     api_secret: str,
@@ -201,6 +208,10 @@ def _call_lenco_collection_status(
     silently drop a reconcilable payment, while still completing the run within
     its wall-clock budget (R6.2). A non-JSON body from a successful HTTP call is
     not retried — it is a provider contract error, not a transport failure.
+
+    HTTP 404 is an answer, not a transport failure: the provider has no collection
+    under this reference. It returns ``(None, LENCO_COLLECTION_NOT_FOUND)`` at once,
+    without retrying (fixall F1.3).
     """
     import logging as _logging
     import requests as _http_requests
@@ -222,6 +233,9 @@ def _call_lenco_collection_status(
                 },
                 timeout=timeout,
             )
+            if getattr(resp, "status_code", None) == 404:
+                _logger.info("Lenco API has no collection for reference %s", reference)
+                return None, LENCO_COLLECTION_NOT_FOUND
             resp.raise_for_status()
         except _http_requests.RequestException:
             _logger.info(
@@ -621,6 +635,7 @@ def _review_application_payment_impl(
 
 
 __all__ = [
+    "LENCO_COLLECTION_NOT_FOUND",
     "_ADMIN_REVIEW_STATUS_MAP",
     "_AIRTEL_PREFIXES",
     "_MTN_PREFIXES",

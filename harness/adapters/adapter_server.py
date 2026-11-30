@@ -8,7 +8,8 @@ Playwright gates can assert that background work drained:
   Payment (Lenco-compatible)
     POST /collections/mobile-money      -> accept a collection, deterministically
     GET  /collections/status/{ref}      -> deterministic provider status
-    POST /__/payment-rule               -> steer a reference's outcome (E2E)
+    POST /__/payment-rule               -> steer a reference's outcome (E2E); final
+                                           "not_found" makes its status call answer 404
 
   Domain verification (deterministic DNS)
     GET  /dns/records?hostname=<h>      -> published records for a host
@@ -224,6 +225,9 @@ class Handler(BaseHTTPRequestHandler):
                 rule = _PAYMENTS.setdefault(reference, {"polls": 0})
                 if "final" in body:
                     rule["final"] = str(body["final"])
+                    if rule["final"] == "not_found":
+                        # The provider keeps nothing to settle for this reference.
+                        rule["settled"] = True
                 if "pending_polls" in body:
                     rule["pending_polls"] = int(body["pending_polls"])
             return self._send(200, {"reference": reference, "rule": _PAYMENTS[reference]})
@@ -310,6 +314,14 @@ class Handler(BaseHTTPRequestHandler):
                 # Unknown reference: behave like a provider that has not seen it.
                 _record_event("payment.status.unknown", {"reference": reference})
                 return self._send(200, {"status": "success", "data": {"status": "pending", "reference": reference}})
+            if rule.get("final") == "not_found":
+                # Steered with POST /__/payment-rule {"final": "not_found"}: the
+                # provider holds no collection under this reference, so the status
+                # call answers 404. The platform's expiry sweep expires a payment only
+                # on this answer (fixall F1.3). Nothing is left to settle here.
+                rule["settled"] = True
+                _record_event("payment.status.not_found", {"reference": reference})
+                return self._send(404, {"status": False, "message": "Collection not found", "data": None})
 
             rule["polls"] = rule.get("polls", 0) + 1
             if rule["polls"] <= rule.get("pending_polls", 0):

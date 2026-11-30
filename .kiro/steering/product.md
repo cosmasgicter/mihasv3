@@ -85,7 +85,7 @@ The platform uses GlitchTip (Sentry-compatible, free tier) for error tracking. B
 - Late applications are accepted within a configurable grace period after the intake deadline, flagged with `is_late_submission=True`, and may require a late fee.
 - Approved students must confirm enrollment by a deadline (from academic calendar or default 14 days). Unconfirmed enrollments expire and trigger waitlist promotion.
 - Students can request amendments to personal fields (phone, email, address, next of kin) on submitted applications, subject to admin approval (max 3 pending).
-- Payment attempts are limited to 5 per application. Pending payments expire after 24 hours.
+- Payment attempts are limited to 5 per application. A payment still pending after 24 hours is checked with the provider first (fixall F1.3, decided 2026-11-30): it settles as the provider says, stays pending while the provider cannot answer or calls it pending, and expires only when the provider has no collection under its reference or it never had one.
 - Communication templates in the `communication_templates` table drive all notification and email content with `{{variable}}` substitution.
 
 ### Jobs Ops
@@ -156,7 +156,7 @@ Jobs-ops expectations:
 |------|---------|
 | Payment timing | Application fee is collected via Lenco gateway before submission. Admin can override payment status for offline payments. Students may also defer payment and submit without paying upfront. |
 | Payment state compatibility | Treat legacy `verified` and current paid/successful payment outcomes as equivalent verified states in student-facing reads and review tools. `deferred` is a distinct canonical status — students who deferred see a reminder to pay. |
-| Payment retry limits | Maximum 5 payment attempts per application. Pending payments expire after 24 hours. Expired payments older than 7 days are excluded from the attempt count. |
+| Payment retry limits | Maximum 5 payment attempts per application. A payment pending for more than 24 hours expires only when the provider confirms it did not complete (no collection under its reference, or no reference at all); nothing expires a payment that may have succeeded. Expired payments older than 7 days are excluded from the attempt count. |
 | Documents | NRC or Passport upload is mandatory. Requirements vary by program and must be validated defensively |
 | Document verification SLA | Documents pending verification beyond the configurable SLA threshold (default 5 days) trigger admin notifications. Escalation at 2x threshold. |
 | Grading | Zambian ECZ grading semantics must remain correct in admissions |

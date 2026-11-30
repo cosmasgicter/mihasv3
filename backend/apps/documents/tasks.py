@@ -67,8 +67,9 @@ def poll_pending_payments_task(self):
     - ``soft_time_limit``/``time_limit`` (80s/90s) guarantee the run completes
       within 90s wall-clock so the single worker is never blocked longer.
 
-    Expiry of payments pending > 24h is handled separately (and is batched by
-    the expiry-task work, R6.4).
+    Payments pending > 24h go to ``PaymentService.expire_stale`` first (batched,
+    R6.4), which asks the provider before it expires anything and whose provider
+    calls come out of the same per-run batch (fixall F1.3).
 
     Requirements: 6.1, 6.2, 6.3, 6.5
     """
@@ -130,7 +131,8 @@ def poll_pending_payments_task(self):
         # The reconciliation sweep uses exactly the same state machine and
         # integrity gates as student/admin verification (task 8.2): there is no
         # separate worker mutator, so a replayed sweep converges instead of
-        # re-deciding.
+        # re-deciding. Since fixall F1.3 the sweep asks the provider before it
+        # expires anything, through the same ``verify``.
         try:
             expired_count = service.expire_stale(older_than_hours=24, batch_cap=50)
             if expired_count:
@@ -138,8 +140,19 @@ def poll_pending_payments_task(self):
                     "poll_pending_payments_task: expired %d payments via PaymentService.expire_stale",
                     expired_count,
                 )
+        except SoftTimeLimitExceeded:
+            logger.warning(
+                "poll_pending_payments_task: soft time limit reached in the expiry sweep, "
+                "ending run early; remaining payments retry next run",
+            )
+            return
         except Exception:
             logger.exception("poll_pending_payments_task: expire_stale failed")
+
+        # The sweep's provider calls come out of this run's batch (R6.1).
+        expiry_checks = getattr(service, "expiry_provider_checks", 0)
+        if isinstance(expiry_checks, int) and expiry_checks > 0:
+            poll_batch = max(0, poll_batch - expiry_checks)
 
         pending_payments = list(
             Payment.objects.filter(

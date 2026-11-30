@@ -34,6 +34,9 @@ class PaymentCoreMixin:
 
     def __init__(self) -> None:
         self._fee_resolver = FeeResolver()
+        # Provider calls the last ``expire_stale`` run made (fixall F1.3); the
+        # payment poll takes them out of its own per-run batch (R6.1).
+        self.expiry_provider_checks = 0
 
     def _transition(
         self,

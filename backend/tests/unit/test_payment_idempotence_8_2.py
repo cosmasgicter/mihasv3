@@ -289,27 +289,39 @@ def test_reconciliation_expiry_sweep_replay_converges():
 
     from datetime import timedelta
 
+    from apps.documents.payment_helpers import LENCO_COLLECTION_NOT_FOUND
+
     _, application, payment, _ = _seed()
     Payment.objects.filter(id=payment.id).update(
         created_at=timezone.now() - timedelta(hours=48)
     )
 
     service = PaymentService()
-    first = service.expire_stale(older_than_hours=24, batch_cap=50)
-    after_first = _snapshot(application.id)
+    # Since fixall F1.3 the sweep asks the provider before it expires anything;
+    # here the provider has no collection under the payment's reference.
+    with override_settings(
+        LENCO_API_SECRET_KEY="sk_idem",
+        LENCO_API_BASE_URL="https://api.lenco.test",
+    ), patch(
+        f"{_VER}._call_lenco_collection_status",
+        return_value=(None, LENCO_COLLECTION_NOT_FOUND),
+    ) as provider:
+        first = service.expire_stale(older_than_hours=24, batch_cap=50)
+        after_first = _snapshot(application.id)
 
-    assert first == 1
-    assert after_first[1] == "not_paid", (
-        "An expired-only ledger must project ``not_paid`` — the student still "
-        f"owes the fee; got {after_first[1]!r}."
-    )
-
-    for _ in range(3):
-        assert service.expire_stale(older_than_hours=24, batch_cap=50) == 0, (
-            "A re-run sweep must not expire an already-expired payment again."
+        assert first == 1
+        assert after_first[1] == "not_paid", (
+            "An expired-only ledger must project ``not_paid`` — the student still "
+            f"owes the fee; got {after_first[1]!r}."
         )
 
+        for _ in range(3):
+            assert service.expire_stale(older_than_hours=24, batch_cap=50) == 0, (
+                "A re-run sweep must not expire an already-expired payment again."
+            )
+
     assert _snapshot(application.id) == after_first
+    assert provider.call_count == 1, "A re-run sweep must not ask the provider again."
 
 
 # ===========================================================================
