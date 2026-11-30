@@ -259,44 +259,6 @@ run. The rehearsal measured two effects of the first boot on legacy-shaped rows:
 - The Spec A repair script fills NULL snapshots and leaves `updated_at` and the tracking
   code alone.
 
-**Count what Celery beat will act on.** The first deploy starts beat within seconds, and
-beat applies every deadline that passed while production was offline: it expires,
-completes and rejects rows, and messages the students (section 6, "Celery beat on the
-restored data"). Count those rows now, read-only, and again just before the deploy if days
-pass. The owner decides what happens to them before step 6 of section 6.
-
-```bash
-docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
--- queued email: the sweep sends every row in these states, whatever its age
-SELECT status, count(*) FROM email_queue WHERE status IN ('pending', 'processing', 'retrying') GROUP BY status;
--- pending payments older than 24 hours: expired without asking the payment provider
-SELECT count(*) FROM payments WHERE status = 'pending' AND created_at < now() - interval '24 hours';
--- interviews still scheduled whose time has passed: marked completed
-SELECT count(*) FROM application_interviews WHERE status = 'scheduled' AND scheduled_at < now();
--- conditions the student owes, past their deadline: expired; their applications may be rejected
-SELECT count(*) AS conditions, count(DISTINCT application_id) AS applications FROM application_conditions
-WHERE status IN ('pending', 'changes_required') AND deadline < (now() AT TIME ZONE 'UTC')::date;
--- drafts idle for 30 days or more, by whether they hold all four canonical ids
-SELECT num_nonnulls(institution_id, program_id, program_offering_id, intake_id) = 4 AS all_four_ids, count(*)
-FROM applications WHERE status = 'draft' AND updated_at < now() - interval '30 days' GROUP BY 1;
--- approved or conditionally approved past the enrollment confirmation deadline: enrollment_expired
-SELECT count(*) FROM applications WHERE status IN ('approved', 'conditionally_approved')
-  AND enrollment_confirmation_deadline < (now() AT TIME ZONE 'UTC');
--- the waitlist cascade runs only when this setting is "waitlist_cascade"
-SELECT value FROM settings WHERE key = 'multi_intake_policy';
-SELECT count(*) FROM applications a JOIN intakes i ON i.name = a.intake
-WHERE a.status = 'waitlisted' AND i.is_active AND i.end_date < (now() AT TIME ZONE 'UTC')::date;
--- deferred payments: a reminder each
-SELECT count(*) FROM applications WHERE payment_status = 'deferred' AND updated_at < now() - interval '3 days';
-SQL
-```
-
-The draft count is an upper bound. The draft sweep skips a draft without all four
-canonical ids, and a draft that a first-boot script writes gets a new `updated_at`, which
-puts its expiry 30 days away. The canonical-assignment backfill writes every draft it
-completes. So at most the `all_four_ids = t` drafts expire. The waitlist count is an upper
-bound too: an application moves only when an active intake starts after its own ended.
-
 ## 6. The first deploy
 
 1. Copy `deploy/docker-compose.prod.yml` and `deploy/disk_gate.sh` to `~/mihas` (the workflow
@@ -323,12 +285,6 @@ bound too: an application moves only when an active intake starts after its own 
      alters under an ACCESS EXCLUSIVE lock, in one transaction with a lock timeout;
    - `2026_11_22_02_fk_covering_indexes.sql`, plain `CREATE INDEX IF NOT EXISTS`, which
      blocks writes to each table while its index builds.
-
-   Running before traffic does not hold back Celery beat. Before step 6, the owner decides
-   what beat does with the deadlines that passed while production was offline (section 5
-   counted them), and the decision is recorded: accept, move the deadlines first, or keep
-   beat and outbound email off until decided. "Celery beat on the restored data", after
-   this list, says what each task does and when, and how to carry out each choice.
 6. Re-enable Deploy and start it (the owner, or with the owner's go-ahead):
 
    ```bash
@@ -381,83 +337,10 @@ bound too: an application moves only when an active intake starts after its own 
    (`deploy/RUNBOOK.md` section 5), and install the backup and image-prune crons
    (`deploy/RUNBOOK.md` section 6).
 
-### Celery beat on the restored data
-
-`celery` and `beat` wait only for Postgres and Redis to be healthy, so the deploy's `up`
-starts them a few seconds in, while `web` is still applying the scripts. They need neither
-DNS nor traffic. Beat's schedule (`CELERY_BEAT_SCHEDULE` in
-`backend/config/settings/base.py`) starts afresh in every new container: an interval task
-first runs one interval after beat starts, and a daily task at its next time of day (UTC).
-On data that is weeks old, these tasks act on the backlog that section 5 counted:
-
-| First run | Task | What it does to the restored rows |
-|---|---|---|
-| 2 minutes after beat starts, then every 2 | `process_pending_emails_task` | sends the queued email (`pending`, `processing` and `retrying` rows), up to 100 a run, whatever its age. A `processing` row may have been sent by the old server after its last dump, and is then sent twice |
-| 10 minutes, then every 10 | `poll_pending_payments_task` | marks payments `pending` for more than 24 hours `expired`, 50 a run, without asking the payment provider (it verifies only payments 5 minutes to 24 hours old), and tells each student. No webhook can settle an expired payment afterwards; only a super-admin correction can (`POST /api/v1/payments/{id}/correct/`) |
-| 2 hours, then every 2 | `interview_auto_complete_task` | marks every `scheduled` interview whose time has passed `completed`, 500 a run, including interviews that never took place |
-| 05:00 daily | `condition_expiry_task` | expires conditions the student owes (`pending`, `changes_required`) whose deadline has passed, 50 a run, and notifies and emails the student. An application whose conditions are then all settled, one of them expired, is `rejected` and the student is told |
-| 06:00 daily | `draft_expiry_reminder_task` | expires drafts idle for 30 days, 50 a run, and emails each student that the draft expired "after 30 days of inactivity" |
-| 09:00 daily | `enrollment_confirmation_expiry_task` | moves approved and conditionally approved applications past `enrollment_confirmation_deadline` to `enrollment_expired`, 50 a run, releases the seat, tells the student and promotes the next waitlisted application |
-| 10:00 daily | `waitlist_cascade_task` | only when the `multi_intake_policy` setting is `waitlist_cascade`: creates a draft in the next intake for each waitlisted application whose intake has ended, and emails the student |
-| 11:00 daily | `deferred_payment_reminder_task` | reminds up to 50 students with a deferred payment |
-
-`expired`, `rejected` and `enrollment_expired` have no outbound transition
-(`ALLOWED_TRANSITIONS` in `backend/apps/applications/services.py`). The step-4 backup can
-bring the rows back (section 8), but not the messages. The other tasks do their usual work:
-reminders for deadlines still ahead, the staff SLA reminders at 07:00 and 08:00 (the second
-also emails `ERROR_ALERT_EMAIL`), the clean-ups, the intake manager and the broker-outage
-sweeps. The uptime check emails `ERROR_ALERT_EMAIL` once while `HEALTH_CHECK_URL` does not
-reach the new server, which is the case until DNS points at it, and once more when it does.
-
-Whatever the choice, list the pending payments before the first boot and check each one
-with the payment provider. A super admin then corrects any that the provider completed:
-
-```bash
-docker compose -f docker-compose.prod.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-SELECT id, lenco_reference, created_at FROM payments WHERE status = 'pending' ORDER BY created_at;
-SQL
-```
-
-The owner's three choices, one of which is recorded before step 6:
-
-- **Accept.** Beat applies the platform's rules to every row counted, in the batches above,
-  and the students get the messages.
-- **Move the deadlines first.** A reviewed script gives the counted rows new deadlines. Prove
-  it on a scratch Postgres restored from the same dump, then apply it after the step-4
-  backup and before step 6, while beat is not running yet.
-- **Keep beat and outbound email off until decided.** The workflow starts every service,
-  beat included, so:
-  - Before step 6, leave `ZOHO_SMTP_USERNAME` and `RESEND_API_KEY` empty in `.env`
-    (section 4). Nothing is sent, and nothing is held: each message is tried three times
-    and then marked `failed`, and no task sends it again. Email is then off for every
-    user, so keep traffic away until it is back on.
-  - Start step 6 so that its `deploy` job runs between 11:15 and 02:00 UTC, when no daily
-    task is due.
-  - As soon as the run has ended, whether it succeeded or failed, stop beat on the server
-    and disable Deploy again:
-
-    ```bash
-    docker compose -f docker-compose.prod.yml stop beat    # on the server, in ~/mihas
-    gh workflow disable deploy.yml
-    ```
-
-    The `stop` also works after a failed first deploy, when the rollback trap has written
-    the placeholder image names into `.env` (step 7). The payment poll first runs 10
-    minutes after beat starts, so stop beat before then. Until it is stopped, beat runs
-    only the email sweep (with email off, the rows it takes end as `failed`) and the
-    5-minute broker-outage sweeps. A stopped beat stays stopped when the server or Docker
-    restarts (`restart: unless-stopped`), but every `up` starts it again: the next deploy's,
-    the one that completes a failed first deploy (step 7) and the one after a rollback
-    (section 8). Stop it again after each, until the owner has decided.
-  - Once the owner has decided, put the email settings back in `.env` and run
-    `docker compose -f docker-compose.prod.yml --env-file .env up -d`, which recreates the
-    services whose settings changed and starts beat. Then re-enable Deploy.
-
 ## 7. Post-deploy checks (Spec A task 6)
 
-Task 6.1 (before the deploy) is section 5 (the kept dumps, the restore, the read-only
-checks and the beat counts), the backup of section 6, step 4, and the decision of step 5.
-After the deploy, from `~/mihas`:
+Task 6.1 (before the deploy) is section 5 (the kept dumps, the restore and the read-only
+checks) and the backup of section 6, step 4. After the deploy, from `~/mihas`:
 
 ```bash
 docker compose -f docker-compose.prod.yml ps                       # web and the data stores healthy
@@ -598,8 +481,6 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
 **Left for the owner:** the tenant white-label domains the Caddyfile does not serve
 (section 2), and the CSP that names the API origin literally (section 2). Also:
 
-- What Celery beat does with the deadlines that passed while production was offline
-  (section 6, "Celery beat on the restored data").
 - Whether `CORS_ALLOWED_ORIGINS` keeps the jobs origin while jobs-ops is frozen (section 4).
 - The backfill that moves `updated_at` on the legacy rows it quarantines (section 5).
 - The rollback that has nothing to return to on a first deploy (section 6).
