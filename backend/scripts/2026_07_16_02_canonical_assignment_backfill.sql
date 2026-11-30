@@ -37,6 +37,59 @@
 -- large table this same statement would be wrapped in a keyset LIMIT loop with
 -- checkpoints — the resolution predicate is unchanged.
 
+--
+-- Two triggers are off for the statements below (fixall F1.5)
+-- -----------------------------------------------------------
+-- Decided 2026-11-30 under the owner's full approval. The real schema has two
+-- BEFORE triggers on ``applications`` that would make this backfill change more
+-- than the canonical ids and the quarantine flag:
+--
+-- * ``update_applications_updated_at`` sets ``updated_at = now()`` on every
+--   UPDATE, and an ``updated_at`` change retires an issued slip fingerprint;
+-- * ``set_application_defaults_trigger`` gives a submitted row that has no
+--   tracking code a new one on any UPDATE.
+--
+-- Both effects were measured in the 2026-11-29 deploy rehearsal (finish run, W5):
+-- the legacy row this script quarantined got the boot time as ``updated_at`` and a
+-- tracking code. So, as the Spec A task 3.15 repair does, the DO block turns off
+-- exactly those two, runs every statement, and turns back on only the ones it
+-- turned off. A trigger that does not exist, or is not in the default enabled
+-- state (``tgenabled = 'O'``), is left alone. The DISABLE, the statements and the
+-- ENABLE are one statement, so they commit together or not at all, and no other
+-- session sees the triggers off: catalog changes are transactional. ``ALTER TABLE
+-- ... DISABLE TRIGGER`` holds a SHARE ROW EXCLUSIVE lock on ``applications`` until
+-- commit, so ``lock_timeout`` makes the script give up after 10 seconds instead of
+-- queueing every other writer behind it; a failed run changes nothing and the
+-- runner records nothing.
+--
+-- Changing this file is safe: no persistent database has run it. It is absent
+-- from Neon's ``migration_history`` (checked against the 2026-11-21 capture) and
+-- was added on 2026-10-09, after the old server's last successful deploy
+-- (2026-07-12), so its first real run is the new server's first boot.
+-- Proof: backend/tests/integration/test_canonical_assignment_backfill_trigger_safe_f1.py
+-- and the PG17 boot-sweep runs recorded in the fixall F1 evidence.
+
+SET LOCAL lock_timeout = '10s';
+DO $$
+DECLARE
+  trg text;
+  turned_off text[] := ARRAY[]::text[];
+  backfilled bigint := 0;
+  quarantined bigint := 0;
+BEGIN
+  FOREACH trg IN ARRAY ARRAY['update_applications_updated_at', 'set_application_defaults_trigger'] LOOP
+    IF EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgrelid = 'applications'::regclass
+        AND tgname = trg
+        AND NOT tgisinternal
+        AND tgenabled = 'O'
+    ) THEN
+      EXECUTE format('ALTER TABLE applications DISABLE TRIGGER %I', trg);
+      turned_off := turned_off || trg;
+    END IF;
+  END LOOP;
+
 -- --------------------------------------------------------------------------
 -- Step 1 — Dangling FK sweep. A non-null canonical id that points to a missing
 -- row is an integrity fault; record it, then clear the id to NULL so the row is
@@ -108,6 +161,7 @@ WHERE a.id = off.app_id
        OR a.program_offering_id IS NULL
        OR a.program_id IS NULL
        OR a.intake_id IS NULL);
+GET DIAGNOSTICS backfilled = ROW_COUNT;
 
 -- --------------------------------------------------------------------------
 -- Step 3 — Quarantine every non-draft row still missing any canonical id,
@@ -183,6 +237,7 @@ WHERE a.status <> 'draft'
   AND (a.institution_id IS NULL OR a.program_id IS NULL
        OR a.program_offering_id IS NULL OR a.intake_id IS NULL)
   AND a.assignment_quarantined = false;
+GET DIAGNOSTICS quarantined = ROW_COUNT;
 
 -- --------------------------------------------------------------------------
 -- Step 4 — Self-heal: any row that is now fully assigned has its open exceptions
@@ -202,3 +257,11 @@ SET assignment_quarantined = false
 WHERE a.assignment_quarantined = true
   AND a.institution_id IS NOT NULL AND a.program_id IS NOT NULL
   AND a.program_offering_id IS NOT NULL AND a.intake_id IS NOT NULL;
+
+  FOREACH trg IN ARRAY turned_off LOOP
+    EXECUTE format('ALTER TABLE applications ENABLE TRIGGER %I', trg);
+  END LOOP;
+  RAISE NOTICE 'canonical-assignment backfill: % row(s) backfilled, % row(s) quarantined; triggers turned off and back on: %',
+    backfilled, quarantined, turned_off;
+END
+$$;
