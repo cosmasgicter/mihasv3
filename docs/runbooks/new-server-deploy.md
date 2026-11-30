@@ -94,7 +94,7 @@ lists every name the stack reads:
 | Group | Names |
 |---|---|
 | The server refuses to start without these (`REQUIRED_ENV_VARS`, plus three that `prod.py` requires) | `SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `JWT_SIGNING_KEY`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `LENCO_API_SECRET_KEY`, `LENCO_PUBLIC_KEY`, `AUDIT_LOG_ENCRYPTION_KEY` (`DATABASE_URL` and `REDIS_URL` come from the compose file, next row) |
-| Built by the compose file; leave them out of `.env` | `DJANGO_SETTINGS_MODULE` (`config.settings.prod`), `DATABASE_URL` (from `POSTGRES_*`), `DB_SSL_REQUIRE`, `REDIS_URL`, `CELERY_BROKER_URL`, `APP_VERSION` |
+| Set by the compose file for `web`, `celery` and `beat` | `DJANGO_SETTINGS_MODULE` (`config.settings.prod`), `DATABASE_URL` (from `POSTGRES_*`), `DB_SSL_REQUIRE`, `REDIS_URL`, `CELERY_BROKER_URL`, `APP_VERSION`. The compose file's value wins over a line in `.env`, so the template's `DJANGO_SETTINGS_MODULE` line changes nothing. `APP_VERSION` works the other way: compose reads it from `.env` (`${APP_VERSION:-dev}`), and the deploy writes the commit's tag there on every run |
 | Edge and images | `ADMIN_EMAIL` (the certificate account), `APP_HOST`, `API_HOST`, `JOBS_HOST`, `BACKEND_IMAGE`, `FRONTEND_IMAGE` (the deploy pins both to the commit's 12-character tag) |
 | Database container | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` |
 | Email | `ZOHO_SMTP_HOST`, `ZOHO_SMTP_PORT` (the backend always uses implicit TLS, so 465), `ZOHO_SMTP_USERNAME` (empty turns SMTP off), `ZOHO_SMTP_PASSWORD`, `ZOHO_FROM_EMAIL`, `RESEND_API_KEY` (the fallback; empty turns it off), `EMAIL_FROM`, `ERROR_ALERT_EMAIL` |
@@ -391,8 +391,10 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
 **What ran:**
 
 - Both images were built from a clean export of the commit, with the workflow's
-  Dockerfiles, build contexts and build-argument values; they were tagged locally and never
-  pushed.
+  Dockerfiles, build contexts and build-argument names, and tagged locally, never pushed.
+  The four public URL arguments had the repository variables' values, `VITE_APP_VERSION`
+  was the commit's 12-character tag and `VITE_SIGN_IN_URL` was empty, as in the workflow.
+  `VITE_GLITCHTIP_DSN` and `VITE_LENCO_PUBLIC_KEY` were synthetic.
 - `deploy/docker-compose.prod.yml` ran unchanged under a local override.
 - A synthetic stand-in for the Neon dump was built from `backend/scripts/00_full_schema.sql`
   plus synthetic legacy rows.
@@ -431,6 +433,14 @@ evidence (commands, outputs, logs) is kept with that run, outside the repository
   the harness Lenco adapter for the payment API and its widget.
 - The backend's error-tracker DSN was empty. The frontend build refuses to run without a
   DSN, so it got a synthetic one on a reserved `.invalid` host.
+- The images were built with Docker's legacy builder (the machine has no buildx), from the
+  machine's copies of the base images.
+- The rehearsal `.env` pointed the backend at the stand-ins (`S3_ENDPOINT_URL`,
+  `ZOHO_SMTP_HOST` and `ZOHO_SMTP_PORT`, `LENCO_API_BASE_URL`) and set two optional names
+  that the template leaves unset: `S3_PUBLIC_ENDPOINT_URL`, a loopback listener, because
+  the browser and the containers reached MinIO under different names, and
+  `S3_SIGNED_URL_TTL_SECONDS=20`, the journey gate's link lifetime, instead of the default
+  900.
 - Every container of the stack except Caddy ran on internal networks with no route off the
   machine.
 - No real data was used.
