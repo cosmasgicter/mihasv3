@@ -24,6 +24,11 @@
  * outside-host gate unless `HARNESS_EXTRA_STACK_HOSTS` lists it
  * (`scripts/stack-hosts.ts`). Unset in the harness and in CI, where the rule is exactly
  * the one below.
+ *
+ * Spec A task 6.3's run against a production host can also let exact names resolve
+ * through the system resolver, after that rule, with `HARNESS_HOST_RESOLVER_PASS`
+ * (`hostResolverPassRules`, fixall F1.8): the production app, API and object-storage
+ * hosts are on other machines, which a loopback map cannot reach without a tunnel.
  */
 const BASE_RULES = 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]';
 
@@ -48,7 +53,31 @@ export function hostResolverMapRules(raw: string = process.env.HARNESS_HOST_RESO
     });
 }
 
-export const HOST_RESOLVER_RULES = [...hostResolverMapRules(), BASE_RULES].join(', ');
+const IPV4 = /^[0-9]+(\.[0-9]+){3}$/;
+
+/**
+ * The EXCLUDE rules `HARNESS_HOST_RESOLVER_PASS` asks for: comma-separated exact host
+ * names that the system resolver answers instead of the NOTFOUND rule (fixall F1.8).
+ * Spec A task 6.3's run against a production host needs it, because the browser must
+ * reach that host's app, API and object storage (for example an R2 endpoint), which a
+ * loopback map cannot reach without a tunnel. Exact names only: no wildcard, no address,
+ * and each name still fails the outside-host gate unless `HARNESS_EXTRA_STACK_HOSTS`
+ * lists it. Unset in the harness and in CI, where the rule is exactly `BASE_RULES`.
+ */
+export function hostResolverPassRules(raw: string = process.env.HARNESS_HOST_RESOLVER_PASS ?? ''): string[] {
+  return raw
+    .split(',')
+    .map((host) => host.trim())
+    .filter(Boolean)
+    .map((host) => {
+      if (!HOST.test(host) || IPV4.test(host)) {
+        throw new Error(`HARNESS_HOST_RESOLVER_PASS: expected exact host names, got ${JSON.stringify(host)}`);
+      }
+      return `EXCLUDE ${host.toLowerCase()}`;
+    });
+}
+
+export const HOST_RESOLVER_RULES = [...hostResolverMapRules(), BASE_RULES, ...hostResolverPassRules()].join(', ');
 
 export const HOST_RESOLVER_ARG = `--host-resolver-rules=${HOST_RESOLVER_RULES}`;
 

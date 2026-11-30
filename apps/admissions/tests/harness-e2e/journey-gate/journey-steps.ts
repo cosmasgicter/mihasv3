@@ -29,8 +29,12 @@ export const IDENTITY_INPUT = 'input[type=file][aria-label="Upload NRC or passpo
 export const SLIP_INPUT = 'input[type=file][aria-label="Upload Grade 12 result slip"]';
 export const UPLOAD_PATH = '/api/v1/documents/upload/';
 
-export function gateEmail(tag: string): string {
-  return `gate.${tag}.${Date.now()}${Math.floor(Math.random() * 1e4)}@example.com`;
+/** The school the harness seeds and the gate applies to (an example tenant). */
+export const GATE_SCHOOL_NAME = 'Mikango Institute of Health & Allied Sciences';
+export const GATE_INTAKE_OPTION = /MIHAS January 2027/;
+
+export function gateEmail(tag: string, domain = 'example.com'): string {
+  return `gate.${tag}.${Date.now()}${Math.floor(Math.random() * 1e4)}@${domain}`;
 }
 
 /** Step 1: register through the form, with a local-format phone number. */
@@ -47,18 +51,23 @@ export async function registerThroughUi(page: Page, email: string): Promise<void
 }
 
 /** Step 2a: choose the seeded programme and this school's intake; the wizard lands on Step 2. */
-export async function chooseProgrammeAndIntake(page: Page): Promise<void> {
+export async function chooseProgrammeAndIntake(
+  page: Page,
+  intakeOption: RegExp = GATE_INTAKE_OPTION,
+  programmeOption?: RegExp,
+): Promise<void> {
   await page.goto(`${GATE_ORIGIN}/student/application-wizard?mode=new`, { waitUntil: 'domcontentloaded' });
   await page.locator('button:has-text("Select programme")').click();
-  await page.getByRole('option').first().click();
+  const programmes = page.getByRole('option');
+  await (programmeOption ? page.getByRole('option', { name: programmeOption }) : programmes).first().click();
   await page.locator('button:has-text("Select intake")').click();
-  await page.getByRole('option', { name: /MIHAS January 2027/ }).click();
+  await page.getByRole('option', { name: intakeOption }).click();
   await page.getByRole('button', { name: /^Next step$/ }).click();
 }
 
 /** Step 2b: the assigned school is confirmed, then personal details are filled in. */
-export async function confirmSchoolAndFillPersonal(page: Page): Promise<void> {
-  await expect(page.getByText('Mikango Institute of Health & Allied Sciences').first()).toBeVisible({
+export async function confirmSchoolAndFillPersonal(page: Page, schoolName: string = GATE_SCHOOL_NAME): Promise<void> {
+  await expect(page.getByText(schoolName).first()).toBeVisible({
     timeout: 60_000,
   });
   await page.getByRole('button', { name: /^Next step$/ }).click();

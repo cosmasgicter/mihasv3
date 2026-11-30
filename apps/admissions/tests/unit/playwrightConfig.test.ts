@@ -75,6 +75,26 @@ describe('harness playwright configs resolve no outside host', () => {
     expect(() => hostResolverMapRules(raw)).toThrow(/HARNESS_HOST_RESOLVER_MAP/);
   });
 
+  // Spec A task 6.3's production run lets named hosts resolve through the system resolver
+  // (fixall F1.8); exact names only, after the NOTFOUND rule.
+  it('HARNESS_HOST_RESOLVER_PASS adds exact EXCLUDE rules, and nothing when unset', async () => {
+    const { hostResolverPassRules } = await import('../harness-e2e/helpers/host-resolver');
+    expect(hostResolverPassRules('')).toEqual([]);
+    expect(hostResolverPassRules(' , ')).toEqual([]);
+    expect(hostResolverPassRules('apply.beanola.com, ACCOUNT.r2.cloudflarestorage.com')).toEqual([
+      'EXCLUDE apply.beanola.com',
+      'EXCLUDE account.r2.cloudflarestorage.com',
+    ]);
+  });
+
+  it.each(['*', '*.beanola.com', '10.0.0.5', 'apply.beanola.com:443', 'https://apply.beanola.com', 'localhost x'])(
+    'HARNESS_HOST_RESOLVER_PASS refuses %s',
+    async (raw) => {
+      const { hostResolverPassRules } = await import('../harness-e2e/helpers/host-resolver');
+      expect(() => hostResolverPassRules(raw)).toThrow(/HARNESS_HOST_RESOLVER_PASS/);
+    },
+  );
+
   it.each(CONFIGS)('%s sets the argument and no project replaces it', async (specifier) => {
     vi.resetModules();
     const { default: config } = await import(/* @vite-ignore */ specifier);
@@ -91,5 +111,87 @@ describe('harness playwright configs resolve no outside host', () => {
     const { resolve } = await import('node:path');
     const source = readFileSync(resolve(__dirname, '../harness-e2e/harness-fixtures.ts'), 'utf8');
     expect(source).not.toMatch(/\.route(?:FromHAR)?\s*\(/);
+  });
+});
+
+// Spec A task 6.3's production journey (fixall F1.8): its own config, which needs a named
+// origin, runs only the production spec, keeps the resolver rule and verifies TLS.
+describe('the production journey config', () => {
+  const ARG =
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]';
+  const NAMES = ['JOURNEY_GATE_ORIGIN', 'JOURNEY_IGNORE_HTTPS_ERRORS'] as const;
+  const saved = Object.fromEntries(NAMES.map((name) => [name, process.env[name]]));
+  afterEach(() => {
+    for (const name of NAMES) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+
+  it('refuses to load without an app origin', async () => {
+    delete process.env.PLAYWRIGHT_BASE_URL;
+    delete process.env.JOURNEY_GATE_ORIGIN;
+    vi.resetModules();
+    await expect(import('../../playwright.journey-production.config')).rejects.toThrow(/JOURNEY_GATE_ORIGIN/);
+  });
+
+  it('runs only the production spec, once, with the resolver rule and TLS verified', async () => {
+    delete process.env.PLAYWRIGHT_BASE_URL;
+    delete process.env.JOURNEY_IGNORE_HTTPS_ERRORS;
+    process.env.JOURNEY_GATE_ORIGIN = 'https://apply.example.test/';
+    vi.resetModules();
+    const { default: config } = await import('../../playwright.journey-production.config');
+    expect(config.use?.baseURL).toBe('https://apply.example.test');
+    expect(config.use?.launchOptions?.args).toContain(ARG);
+    expect(config.use?.ignoreHTTPSErrors).toBe(false);
+    expect([config.retries, config.workers]).toEqual([0, 1]);
+    const match = config.testMatch as RegExp;
+    expect(match.test('tests/harness-e2e/journey-gate/student-journey-production.spec.ts')).toBe(true);
+    expect(match.test('tests/harness-e2e/journey-gate/student-journey-gate.spec.ts')).toBe(false);
+    for (const project of config.projects ?? []) expect(project.use?.launchOptions).toBeUndefined();
+  });
+
+  it('the journey gate never picks up the production spec', async () => {
+    vi.resetModules();
+    const { default: config } = await import('../../playwright.journey-gate.config');
+    for (const project of config.projects ?? []) {
+      const match = project.testMatch as RegExp;
+      expect(match.test('tests/harness-e2e/journey-gate/student-journey-production.spec.ts')).toBe(false);
+    }
+  });
+});
+
+describe('productionJourneyOptions', () => {
+  const ENV = {
+    JOURNEY_SCHOOL_NAME: 'Rehearsal Test College',
+    JOURNEY_INTAKE_OPTION: 'RTC January 2027 (test)',
+    JOURNEY_APPLICATION_PREFIX: 'RTC',
+    JOURNEY_STAFF_EMAIL: 'decider@example.test',
+    JOURNEY_STAFF_PASSWORD: 'synthetic-password',
+  };
+
+  it('defaults the link lifetime to production\'s 900 s and matches option text as written', async () => {
+    const { productionJourneyOptions } = await import('../harness-e2e/journey-gate/journeyOptions');
+    const options = productionJourneyOptions(ENV);
+    expect(options.linkLifetimeSeconds).toBe(900);
+    expect(options.emailDomain).toBe('example.com');
+    expect(options.school.intakeOption.test('RTC January 2027 (test)')).toBe(true);
+    expect(options.school.intakeOption.test('RTC January 2027 test')).toBe(false);
+    expect(options.school.programmeOption).toBeUndefined();
+    expect(productionJourneyOptions({ ...ENV, JOURNEY_LINK_LIFETIME_SECONDS: '20' }).linkLifetimeSeconds).toBe(20);
+  });
+
+  it.each(Object.keys(ENV))('refuses to run without %s', async (name) => {
+    const { productionJourneyOptions } = await import('../harness-e2e/journey-gate/journeyOptions');
+    const env: Record<string, string> = { ...ENV };
+    delete env[name];
+    expect(() => productionJourneyOptions(env)).toThrow(new RegExp(name));
+  });
+
+  it.each(['9', '3601', '15m', '-1', '900.5'])('refuses the link lifetime %s', async (raw) => {
+    const { productionJourneyOptions } = await import('../harness-e2e/journey-gate/journeyOptions');
+    expect(() => productionJourneyOptions({ ...ENV, JOURNEY_LINK_LIFETIME_SECONDS: raw })).toThrow(
+      /JOURNEY_LINK_LIFETIME_SECONDS/,
+    );
   });
 });
