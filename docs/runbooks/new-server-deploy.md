@@ -149,7 +149,7 @@ bucket. Then, before anything runs `backup-db.sh` on the new server, do one of t
   ```bash
   cd ~/mihas
   aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/
-  # copy each top-level dump (what the prune would delete) to kept/; safe to run again
+  # copy each top-level dump to kept/ (safe to run again)
   aws s3 ls --profile r2 s3://<BACKUP_BUCKET>/ | awk '$4 ~ /^mihas-.*\.pgcustom$/ {print $4}' |
     while read -r key; do
       aws s3 cp --profile r2 "s3://<BACKUP_BUCKET>/${key}" "s3://<BACKUP_BUCKET>/kept/${key}"
