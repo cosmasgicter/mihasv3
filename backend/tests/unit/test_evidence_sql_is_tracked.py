@@ -15,13 +15,27 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CITED = re.compile(r"docs/v2-evidence/[A-Za-z0-9_./-]+\.sql\b")
+# Each path segment starts with a letter, digit, "_" or "-", so a placeholder written in
+# prose, such as "docs/v2-evidence/...sql", is not read as a path.
+_SEGMENT = r"[A-Za-z0-9_-][A-Za-z0-9_.-]*"
+CITED = re.compile(rf"docs/v2-evidence/(?:{_SEGMENT}/)*{_SEGMENT}\.sql\b")
 
 
 def _git(*args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=REPO_ROOT, capture_output=True, check=True
     ).stdout.decode("utf-8", "surrogateescape")
+
+
+def test_the_citation_pattern_reads_paths_and_not_placeholders():
+    text = (
+        "see docs/v2-evidence/13.4/invariants.sql and `docs/v2-evidence/13.6/remediation/L7-L8-L12/raw/"
+        "l7-templates-probe.sql`; every docs/v2-evidence/...sql path, and docs/v2-evidence/**/*.sql"
+    )
+    assert CITED.findall(text) == [
+        "docs/v2-evidence/13.4/invariants.sql",
+        "docs/v2-evidence/13.6/remediation/L7-L8-L12/raw/l7-templates-probe.sql",
+    ]
 
 
 def test_every_cited_evidence_sql_file_is_tracked():
