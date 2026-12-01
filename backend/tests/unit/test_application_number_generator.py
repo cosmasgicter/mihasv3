@@ -121,14 +121,21 @@ class _FakeConnection:
 
 class TestApplicationNumberGenerator:
     def test_format_invariant_via_sql_function(self):
-        """SQL helper returns a properly formatted number."""
+        """SQL helper returns a properly formatted number.
+
+        The clock is frozen in 2026 (fixall F2.13): the helper is passed the current
+        year, so asserting 2026 against the real clock failed from 2027-01-01.
+        """
+        from datetime import datetime, timezone as dt_timezone
+
+        frozen_now = datetime(2026, 6, 15, 12, 0, tzinfo=dt_timezone.utc)
         cursor = _FakeCursor(("MIHAS202600042",))
         with patch(
             "apps.applications._view_helpers._resolve_institution_code",
             return_value="MIHAS",
         ), patch(
             "django.db.connection", _FakeConnection(cursor)
-        ):
+        ), patch("django.utils.timezone.now", return_value=frozen_now):
             from apps.applications._view_helpers import _generate_application_number
             result = _generate_application_number("MIHAS Original Name")
 
