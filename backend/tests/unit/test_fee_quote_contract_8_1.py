@@ -492,9 +492,9 @@ def test_wire_shape_carries_every_number_the_ui_needs():
 # ``backend/scripts/2026_07_30_01_payment_fee_quotes.sql``:
 #
 #   * partial UNIQUE indexes (one live quote per application/fee type, one quote
-#     per payment) — vendor-neutral, mirrored onto the ephemeral test DB by
-#     ``tests/conftest.py::unmanaged_schema`` on both SQLite and Postgres, so the
-#     tests below run everywhere;
+#     per payment) — vendor-neutral; the test database gets them from the script
+#     itself, since every backend test database is built from the verified
+#     baseline and the SQL scripts (``tests/sql_test_database.py``, Spec B task 6.2);
 #   * money CHECK constraints (total = base + provider fee, merchant-borne fee is
 #     never charged, redeemed implies a bound payment) — SQLite cannot add a CHECK
 #     to an existing table, so these are asserted against real Postgres only,

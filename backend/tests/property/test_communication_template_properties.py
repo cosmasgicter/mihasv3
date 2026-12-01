@@ -87,10 +87,11 @@ def _tenant_aware_columns_present() -> bool:
     """True once ``communication_templates`` carries ``institution_id`` and
     ``version`` (the task-27.1 migration columns, modelled by task 28.2).
 
-    The session-scoped ``unmanaged_schema`` fixture builds the test-DB table
-    from the current ``CommunicationTemplate`` model. Before 28.2 the model has
-    neither column, so this is ``False`` and the resolution property fails
-    cleanly with a descriptive message instead of erroring inside the ORM.
+    The test database is built from the verified baseline and the SQL scripts
+    (``tests/sql_test_database.py``; until Spec B task 6.2 it was built from
+    the models). On a table without either column this is ``False`` and the
+    resolution property fails cleanly with a descriptive message instead of
+    erroring inside the ORM.
     """
     try:
         with connection.cursor() as cursor:

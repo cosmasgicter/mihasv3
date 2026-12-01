@@ -80,8 +80,11 @@ class Application(models.Model):
     # backend/scripts/2026_07_16_01_canonical_assignment_expand.sql). The
     # remediation backfill sets it on a non-draft row it could not assign, so
     # that row satisfies chk_applications_canonical_assignment until an operator
-    # resolves it. Mapped so the model describes the table (Spec B task 6.5);
-    # product code does not branch on it.
+    # resolves it. Mapped so the model describes the table (Spec B task 6.5).
+    # Product code never sets it, and reads it in two places, both mirroring the
+    # CHECK: the assignment gate (readiness_service.evaluate_assignment) treats a
+    # quarantined row as assigned, and draft expiry (tasks/draft_expiry.py,
+    # _cannot_expire) treats a quarantined draft as one it may expire.
     assignment_quarantined = models.BooleanField(default=False)
     # The three legacy display snapshots. Each mirrors its canonical source's own
     # width, so a name the catalogue accepts can always be snapshotted:

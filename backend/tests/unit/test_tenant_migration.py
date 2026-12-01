@@ -90,9 +90,10 @@ _PG_AVAILABLE, _PG_SKIP_REASON = _real_postgres_branch_available()
 # A single gate shared by **every** test in this module. The whole P16 suite is
 # treated as one unit that is deferred to Phase 1 (task 3.5) until a real
 # Postgres branch is opted into. Gating via a marker (not inside the test body)
-# matters for a second reason in this repo: the session-scoped autouse
-# ``unmanaged_schema`` fixture in ``conftest.py`` opens a real database
-# connection, so *any* executed test errors when no database is reachable.
+# matters for a second reason in this repo: building the test database
+# (``django_db_setup`` in ``conftest.py``; until Spec B task 6.2 the autouse
+# ``unmanaged_schema`` fixture) opens a real database connection, so *any*
+# executed database test errors when no database is reachable.
 # Because pytest evaluates skip markers before triggering that fixture, marking
 # the entire module skipped keeps the file clean (a tidy "skipped", never an
 # error) in a database-less checkout, while still running in full — including
@@ -103,9 +104,8 @@ _requires_real_pg = pytest.mark.skipif(
 )
 
 # Apply the gate to the whole module. See the note above: skip markers are
-# evaluated before the autouse ``unmanaged_schema`` fixture, so a module-level
-# skip yields a clean "skipped" outcome in a database-less checkout instead of
-# fixture-setup errors.
+# evaluated before the database fixtures, so a module-level skip yields a clean
+# "skipped" outcome in a database-less checkout instead of fixture-setup errors.
 pytestmark = _requires_real_pg
 
 
@@ -149,7 +149,9 @@ def _ensure_canonical_programs_db_default(cursor) -> None:
     migration's ``CREATE TABLE IF NOT EXISTS`` is a no-op. Set the DB default
     here so the migration's id-less INSERT behaves exactly as it does in
     production. Harmless no-op on a real branch where the migration already set
-    it.
+    it. (Written for the model-built test database; since Spec B task 6.2 the
+    test database is built from the verified baseline and the SQL scripts, and
+    the ``unmanaged_schema`` fixture this paragraph names is gone.)
     """
     cursor.execute(
         "ALTER TABLE canonical_programs ALTER COLUMN id SET DEFAULT gen_random_uuid()"
@@ -168,8 +170,10 @@ def _apply_migration_immediate_fks(cursor) -> None:
     adds them (as ``NOT VALID``)** — so the backfill ``UPDATE`` queues no
     FK-check trigger events and the ``CREATE INDEX`` is unobstructed.
 
-    The pytest harness differs: the ``unmanaged_schema`` conftest fixture
-    creates the tenant tables from the Django models via
+    The pytest harness of the time differed (Spec B task 6.2 has since removed
+    this fixture and builds the test database from the SQL scripts): the
+    ``unmanaged_schema`` conftest fixture created the tenant tables from the
+    Django models via
     ``schema_editor.create_model``, which materialises the model's FKs as
     ``DEFERRABLE INITIALLY DEFERRED`` constraints **before** the migration
     runs. The migration's backfill ``UPDATE`` then queues deferred FK-check

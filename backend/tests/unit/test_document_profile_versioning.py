@@ -13,8 +13,8 @@ contract that R8.5 / design.md Component 4 ("Versioning (R8.5)") describes:
     document generated from version N keeps ``profile_version=N`` even after
     version N+1 is created.
 
-It covers, against the **test DB** (``managed = False`` tables created by the
-session-scoped ``unmanaged_schema`` fixture in ``conftest.py``):
+It covers, against the **test DB** (``managed = False`` tables, built from the
+verified baseline and the SQL scripts by ``tests/sql_test_database.py``):
 
 1. ``InstitutionDocumentProfileService.create_new_version`` inserts a row with
    ``version + 1`` for the scope and leaves every prior row present + readable

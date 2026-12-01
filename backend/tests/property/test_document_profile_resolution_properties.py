@@ -8,9 +8,10 @@ This file implements exactly one property (Property 20) against the
 ``InstitutionDocumentProfile`` (``managed = False``) model that land in task
 13.2. It is **test-first**: neither the model nor the service exists yet, so the
 import is guarded and the whole module *skips* (it never errors at collection)
-until 13.2 ships. Once the model exists, the session-scoped ``unmanaged_schema``
-fixture in ``conftest.py`` creates its ``institution_document_profiles`` table in
-the test DB automatically, and this property begins exercising the resolver.
+until 13.2 ships. Once the model exists, the test database has its
+``institution_document_profiles`` table (it is built from the verified baseline
+and the SQL scripts, ``tests/sql_test_database.py``), and this property
+exercises the resolver.
 
 Property 20 pins the most-specific resolution order from design.md / R8.2:
 

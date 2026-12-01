@@ -301,7 +301,8 @@ class InstitutionDocumentProfile(models.Model):
     offering+intake -> offering -> canonical+intake -> canonical -> default.
     Backed by the additive ``institution_document_profiles`` SQL migration
     (``backend/scripts/2026_06_08_03_institution_document_profiles.sql``);
-    ``managed = False`` so the test ``unmanaged_schema`` fixture mirrors it.
+    ``managed = False``: that script creates the table everywhere, the backend
+    test database included (``tests/sql_test_database.py``).
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -404,8 +405,9 @@ class TenantOnboarding(models.Model):
     """Durable, resumable tenant onboarding workflow aggregate (R4.1-R4.6).
 
     Maps to the ``tenant_onboarding`` table (additive SQL migration
-    ``backend/scripts/2026_07_20_01_tenant_onboarding.sql``; ``managed = False``
-    so the test ``unmanaged_schema`` fixture mirrors it). One row per
+    ``backend/scripts/2026_07_20_01_tenant_onboarding.sql``; ``managed = False``:
+    that script creates the table everywhere, the backend test database
+    included, ``tests/sql_test_database.py``). One row per
     institution tracks the design §6.1 workflow: ``state`` walks
     ``draft -> in_review -> active`` (with ``rejected`` / ``cancelled`` /
     ``suspended`` branches), ``current_step`` powers resume UX, ``steps`` is the
@@ -470,8 +472,9 @@ class TenantChangeRequest(models.Model):
 
     Maps to the ``tenant_change_requests`` table (additive SQL migration
     ``backend/scripts/2026_07_22_01_tenant_change_requests.sql``;
-    ``managed = False`` so the test ``unmanaged_schema`` fixture materialises it
-    via ``create_model``). One row is the durable artefact behind finding
+    ``managed = False``: that script creates the table everywhere, the backend
+    test database included, ``tests/sql_test_database.py``). One row is the
+    durable artefact behind finding
     TEN-06: a Tenant_Admin who cannot directly mutate protected configuration
     SUBMITS a typed request; a Platform_Admin reviews it and, on approval, the
     backend applies it transactionally through the **same** canonical
@@ -579,7 +582,8 @@ class TenantStaffInvitation(models.Model):
 
     Maps to the ``tenant_staff_invitations`` table (additive SQL migration
     ``backend/scripts/2026_07_21_01_tenant_staff_invitations.sql``;
-    ``managed = False`` so the test ``unmanaged_schema`` fixture mirrors it).
+    ``managed = False``: that script creates the table everywhere, the backend
+    test database included, ``tests/sql_test_database.py``).
 
     This is the handoff artefact that replaces the fragile client multi-call
     invite (TEN-01). ``StaffInvitationService.invite`` creates the identity

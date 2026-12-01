@@ -20,10 +20,10 @@ pytest fixtures registered in ``backend/tests/conftest.py``
 (``tenant_world`` / ``tenant_world_factory``).
 
 The tables backing these models are ``managed = False`` (SQL-script schema in
-production). The session-scoped ``unmanaged_schema`` fixture in
-``conftest.py`` creates them in the ephemeral test database via
-``schema_editor.create_model`` before any of these helpers run, so callers
-only need the pytest-django ``db`` fixture (or ``@pytest.mark.django_db``).
+production). The test session builds them the same way, from the verified
+baseline and the SQL scripts (``tests/sql_test_database.py``, Spec B task 6.2),
+before any of these helpers run, so callers only need the pytest-django ``db``
+fixture (or ``@pytest.mark.django_db``).
 """
 
 from __future__ import annotations
@@ -317,9 +317,12 @@ def create_legacy_application(**fields: Any) -> Application:
     that lacks any of its four canonical ids unless the row is quarantined
     (``chk_applications_canonical_assignment``). Every such row in a real
     database is quarantined, with an open ledger entry, so this builder creates
-    it that way. A draft, or a fully assigned row, is created as given. Product
-    code does not branch on the quarantine flag, so the row behaves exactly as
-    the same row did on the model-built test database (Spec B task 6.5).
+    it that way. A draft, or a fully assigned row, is created as given (Spec B
+    task 6.5). Product code reads the flag only where the CHECK does: the
+    assignment gate (``readiness_service.evaluate_assignment``) treats a
+    quarantined row as assigned and draft expiry (``_cannot_expire``) treats a
+    quarantined draft as expirable, so such a row behaves there as it does in a
+    real database.
     """
     if fields.get("status", "draft") != "draft" and not _fully_assigned(fields):
         fields.setdefault("assignment_quarantined", True)

@@ -390,11 +390,11 @@ def test_coverage_invariant_holds(data) -> None:
     Skip semantics
     --------------
     * Empty source set — when none of the configured DB has tables for
-      the unmanaged models (e.g., a fresh test DB without the
-      ``unmanaged_schema`` fixture), there is nothing to sample from.
-      Skip rather than fail. In practice the session-scoped
-      ``unmanaged_schema`` fixture in ``backend/tests/conftest.py``
-      creates the tables, so the property exercises a real surface.
+      the unmanaged models (e.g., a database nobody has built), there is
+      nothing to sample from. Skip rather than fail. In practice every
+      test database is built from the verified baseline and the SQL
+      scripts (``backend/tests/sql_test_database.py``), so the tables
+      exist and the property exercises a real surface.
     * Per-model table-existence guard — even when most tables exist,
       individual models can be missing on bootstrapping connections.
       Those rows skip with a per-model continue rather than failing
@@ -404,9 +404,9 @@ def test_coverage_invariant_holds(data) -> None:
     **Validates: Requirements 8.1, 8.3, 8.6**
     """
     # Filter to models whose underlying table actually exists on the
-    # configured connection. The ``unmanaged_schema`` session fixture
-    # creates them on SQLite test DBs; on Postgres production all 35
-    # tables are present. Filtering up-front keeps the
+    # configured connection. The test database is built from the baseline
+    # and the SQL scripts, so they are present there, as on production.
+    # Filtering up-front keeps the
     # ``st.sampled_from`` source set non-empty and aligns the property
     # with the drift-guard CLI's tolerant default behaviour.
     available = [
@@ -489,11 +489,11 @@ def test_migration_history_coverage(data) -> None:
     # An empty ``migration_history`` is semantically equivalent to the
     # table being absent: the bootstrap/reconcile step
     # (``2026_05_22_migration_history_*.sql``) has not run on this
-    # database, so there is no recorded set to compare against. This is
-    # the canonical state of every ephemeral test DB — the session-scoped
-    # ``unmanaged_schema`` fixture creates the table (because
-    # ``MigrationHistory`` is a ``managed=False`` model) but never applies
-    # the SQL migrations that populate it. The drift-guard CLI treats this
+    # database, so there is no recorded set to compare against. The test
+    # database is not in this state: it is built from the baseline, whose
+    # ``migration_history`` names the captured scripts, and
+    # ``apply_sql_migrations`` records the rest (Spec B task 6.2), so the
+    # property runs there. The drift-guard CLI treats this
     # "not bootstrapped" case as a clean short-circuit; the property test
     # mirrors that by skipping. On production Neon ``migration_history`` is
     # populated, so the coverage property runs fully and catches real

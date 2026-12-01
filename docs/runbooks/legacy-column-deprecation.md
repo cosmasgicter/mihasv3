@@ -32,8 +32,11 @@
 > **Successor-name reconciliation (2026-08-11, admissions-v2 task 12.3).** The
 > table above is kept exactly as written, because it is the record of what the
 > 2026-05-17 cycle announced. Three of its successors do not name a real column,
-> measured against `backend/scripts/00_full_schema.sql:125` (the `payments`
-> `CREATE TABLE`) and `backend/apps/documents/models.py`. **Where this note and
+> measured against `backend/scripts/00_full_schema.sql:1477` (the `payments`
+> `CREATE TABLE`) and `backend/apps/documents/models.py`. (The 2026-08-11
+> measurement read line 125 of the model-generated file that path held then; Spec B
+> task 6.1 replaced it with the verified baseline, and the rows below were measured
+> again there on 2026-12-01, fixall F3.7, with the same result.) **Where this note and
 > the table disagree, the note is the measurement and the table is the original
 > announcement.**
 >

@@ -16,10 +16,10 @@ Two layers, matching the repo convention (e.g.
   null-safe uniqueness, canonical-only waitlist scoping, and a genuinely
   *concurrent* last-seat/duplicate proof (Required_Evidence).
 
-The ``@pg_only`` tests need the constraints the SQL scripts add; on the
-ephemeral test DB those are mirrored by ``tests/conftest.py::unmanaged_schema``
-(the SQL scripts themselves are proven on the Neon rehearsal branch — see the
-evidence folder).
+The ``@pg_only`` tests need the constraints the SQL scripts add; the test
+database gets them from those scripts, which build it with the verified baseline
+(``tests/sql_test_database.py``, Spec B task 6.2). The scripts were also proven on
+the Neon rehearsal branch (see the evidence folder).
 """
 
 from __future__ import annotations
