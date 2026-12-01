@@ -9,10 +9,12 @@
 **Candidate base commit:** `bae29a28d9657f288b3339062adb31285959c966` (task-3.6
 tool/test files are working-tree additions — this task does not commit).
 **Schema fingerprint (release DB):**
-`sha256:c16ea54b4af7dc318c614932e0c94e5aab588a332515729a3611e6d47047d216`
-(re-emitted 2026-12-01 by the fixall-2026-11-30 run, F2.12, which added
-`2026_11_30_01_student_number_race_safe.sql`; see the regeneration log at the foot of
-this file. Before that `sha256:9db91753…`, re-emitted 2026-11-30 by the same run, F1.5,
+`sha256:c76274e991f2e88285b55b8e8bdbe6eb6ec0e59e6054f6aac3e539cf5a5a5e9b`
+(re-emitted 2026-12-01 by the fixall-2026-11-30 run, F3.8, after a comment-only
+correction to `2026_11_22_03_widen_checks_to_product_values.sql`; see the regeneration
+log at the foot of this file. Before that `sha256:c16ea54b…`, re-emitted 2026-12-01 by
+the same run, F2.12, which added `2026_11_30_01_student_number_race_safe.sql`. Before
+that `sha256:9db91753…`, re-emitted 2026-11-30 by the same run, F1.5,
 after `2026_07_16_02_canonical_assignment_backfill.sql` was made trigger-safe. Before
 that `sha256:333340c2…`, re-emitted
 2026-11-29 by the finish-2026-11-21 run, W4, after Spec B task 6.5 changed
@@ -344,3 +346,21 @@ scripts with 0 failures, and a second run reported "All 52 migrations already ap
 The report now has **83** rows (37 June 2026+); the one added row is that script's
 (checksum `25b8d5d945fd…`), and no other checksum changed. `--check-freshness` reports
 FRESHNESS OK, and the fingerprint moves to `sha256:c16ea54b…`.
+### Regeneration 2026-12-01 (fixall-2026-11-30, F3.8: a corrected comment in `2026_11_22_03`)
+Re-emitted by the same §5 path on a fresh `v2_mig_history_f3` (local Postgres 17.10)
+because the first sentence of the header of `2026_11_22_03_widen_checks_to_product_values.sql`
+said both CHECKs refused "a value the product writes", which is wrong for
+`late_application` (reserved, no write path); only that comment changed. The runner
+records a sha256 of the whole file, so its checksum moves from `1a924bd315d1…` to
+`3eba1243a85c…`. `apply_sql_migrations` applied 39 of 52 scripts with 0 failures and a
+second run reported "All 52 migrations already applied". Still 83 rows (37 June 2026+),
+and that checksum is the only one that changed; the fingerprint moves to
+`sha256:c76274e9…` because it hashes each migration's name and checksum with the schema
+shape, which is unchanged. No database outside this machine recorded the old checksum:
+the Neon capture's migration history does not name the script, and the old server has
+been offline since about 2026-10-09, before the script was written (2026-11-22). A
+database that applied the old file keeps its recorded checksum and applies nothing
+again, because nothing compares a recorded checksum with the file (measured on a
+throwaway database: "All 52 migrations already applied. Nothing to do.", recorded
+`1a924bd315d1…` against the file's `3eba1243a85c…`). `--check-freshness` reports
+FRESHNESS OK.

@@ -1,8 +1,12 @@
 -- Spec B (platform-simplification-and-polish) task 6.5: a finding of the real
--- schema. Two CHECK constraints in the Neon capture refuse a value the product
--- writes. Each is widened by exactly that value; nothing is narrowed and no row
--- is changed. Idempotent: a constraint that already allows the value is left
--- alone, and a database without the constraint is left alone.
+-- schema. Two CHECK constraints in the Neon capture each refuse one value:
+-- application_interviews.mode refuses 'virtual', which the product writes, and
+-- program_fees.fee_type refuses 'late_application', which the late-submission
+-- gate reads but no write path sends ('late_application' is reserved: fee-types
+-- option B, decided 2026-11-29; header corrected by fixall F3.8). Each is
+-- widened by exactly that value; nothing is narrowed and no row is changed.
+-- Idempotent: a constraint that already allows the value is left alone, and a
+-- database without the constraint is left alone.
 --
 -- Spec:     .kiro/specs/platform-simplification-and-polish/ task 6.5; design
 --           section 7 point 7; Requirement 7.1
