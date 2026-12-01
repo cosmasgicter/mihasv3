@@ -549,85 +549,85 @@
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#assignedSchool",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#assignedSchool",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#education",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#education",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#payment",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#payment",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#personal",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#personal",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#program",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#program",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#submit",
     "viewport": "1440x900",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
     "page": "/student/application-wizard#submit",
     "viewport": "390x844",
-    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2)",
-    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt."
+    "selector": "#main-content > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2)",
+    "reason": "Recorded by the first rendered-gate run (task 22.5); later tasks delete it when the surface is rebuilt. Re-keyed by fixall F2.9 (2026-12-01): the wizard's in-page draft-restored notice is a div that now precedes the progress indicator in the top container, so this element (the progress line, transition: width) moved from div:nth-of-type(2) to div:nth-of-type(3); same rule, page, viewport and detail."
   },
   {
     "rule": "impeccable/layout-transition",
