@@ -1,29 +1,40 @@
 import { AlertTriangle, CheckCircle, Info } from 'lucide-react'
 import type { EligibilityResult } from '@/lib/eligibilityEngine'
+import { STATUS_TONES } from '@/lib/statusTone'
 
 interface EligibilityNotificationProps {
   eligibility: EligibilityResult
   programName?: string
 }
 
+/**
+ * The chips inside the panel are outlined, never filled (fixall F2.9, the task 35.1
+ * sign-off note): the panel is already the one tinted surface inside the step's card,
+ * so a filled chip or box inside it is a tint inside a tint. The chip's words carry its
+ * meaning; colour adds none.
+ */
+const CHIP_CLASSES = 'rounded-full border border-border/60 px-2 py-0.5 text-sm sm:text-xs font-medium text-foreground'
+
 export function EligibilityNotification({ eligibility, programName }: EligibilityNotificationProps) {
   if (!eligibility) return null
 
   const { eligible, message, score, regulatoryBody, recommendations, canProceed } = eligibility
+  const tone = STATUS_TONES[eligible ? 'success' : 'warning']
 
   return (
     <div
       data-testid="eligibility-notification"
       // Tint only, from the status-tone map: this sits inside the wizard's card
       // (task 31.3, R21.5); the icon and the heading carry the status too.
-      className={`rounded-lg p-4 animate-fade-in ${eligible ? 'bg-success/10' : 'bg-warning/10'}`}
+      className={`rounded-lg p-4 animate-fade-in ${tone.tint}`}
     >
       <div className="flex items-start gap-3">
         <div className="flex-shrink-0 mt-0.5">
+          {/* The status-tone map's icon colour, beside the "Eligible"/"Advisory" heading. */}
           {eligible ? (
-            <CheckCircle className="h-5 w-5 text-accent-foreground" />
+            <CheckCircle className={`h-5 w-5 ${tone.icon}`} aria-hidden="true" />
           ) : (
-            <AlertTriangle className="h-5 w-5 text-accent-foreground" />
+            <AlertTriangle className={`h-5 w-5 ${tone.icon}`} aria-hidden="true" />
           )}
         </div>
         
@@ -44,13 +55,15 @@ export function EligibilityNotification({ eligibility, programName }: Eligibilit
             </h3>
             
             {score !== undefined && (
-              <span data-text-role="caption" className="px-2 py-0.5 bg-primary/10 text-foreground text-sm sm:text-xs font-medium rounded-full">
+              <span data-text-role="caption" className={CHIP_CLASSES}>
                 Score: {score}%
               </span>
             )}
             
             {regulatoryBody && (
-              <span data-text-role="caption" className="px-2 py-0.5 bg-secondary/10 text-purple-800 text-sm sm:text-xs font-medium rounded-full">
+              // Was violet text on a filled chip, the only purple in the student wizard
+              // (fixall F2.9).
+              <span data-text-role="caption" className={CHIP_CLASSES}>
                 {regulatoryBody}
               </span>
             )}
@@ -69,26 +82,22 @@ export function EligibilityNotification({ eligibility, programName }: Eligibilit
           </p>
           
           {eligibility.competitivenessLevel && (
-            <div data-text-role="caption" className={`inline-block px-2 py-1 rounded text-sm sm:text-xs font-medium mb-3 ${
-              eligibility.competitivenessLevel === 'Highly Competitive' ? 'bg-accent/10 text-accent-foreground' :
-              eligibility.competitivenessLevel === 'Competitive' ? 'bg-primary/10 text-foreground' :
-              eligibility.competitivenessLevel === 'Minimum' ? 'bg-accent/10 text-accent-foreground' :
-              'bg-accent text-foreground'
-            }`}>
+            <div data-text-role="caption" className={`mb-3 inline-block ${CHIP_CLASSES}`}>
               {eligibility.competitivenessLevel}
             </div>
           )}
 
           {!eligible && canProceed && (
-            <div className="mb-3 p-3 bg-primary/5 rounded-md">
-              <div className="flex items-start gap-2">
-                <Info className="h-4 w-4 text-primary flex-shrink-0 mt-0.5" />
-                <div data-text-role="caption" className="text-sm sm:text-xs text-primary-foreground">
-                  <p className="font-medium mb-1">✓ You can still proceed with your application</p>
-                  <p>
-                    The admissions committee reviews all applications. Consider alternative entry routes or improving grades for better competitiveness.
-                  </p>
-                </div>
+            // No box of its own (fixall F2.9): it was a `bg-primary/5` box inside the
+            // tinted panel, and its text was `text-primary-foreground`, white on that
+            // near-white tint. The Info icon replaces the "✓" glyph it opened with.
+            <div className="mb-3 flex items-start gap-2">
+              <Info className={`h-4 w-4 flex-shrink-0 mt-0.5 ${STATUS_TONES.info.icon}`} aria-hidden="true" />
+              <div data-text-role="caption" className="text-sm sm:text-xs text-foreground">
+                <p className="font-medium mb-1">You can still proceed with your application</p>
+                <p>
+                  The admissions committee reviews all applications. Consider alternative entry routes or improving grades for better competitiveness.
+                </p>
               </div>
             </div>
           )}
@@ -108,11 +117,13 @@ export function EligibilityNotification({ eligibility, programName }: Eligibilit
           )}
           
           {eligibility.alternativePathways && eligibility.alternativePathways.length > 0 && (
-            <div className="mt-2 p-2 bg-secondary/5 rounded">
-              <p className="text-base sm:text-sm font-medium text-purple-800 mb-1">Alternative Entry Routes:</p>
+            // No box of its own and no violet text (fixall F2.9): it was a tinted box
+            // with violet text inside the tinted panel.
+            <div className="mt-2">
+              <p className="text-base sm:text-sm font-medium text-foreground mb-1">Alternative Entry Routes:</p>
               <ul className="space-y-1">
                 {eligibility.alternativePathways.map((pathway, index) => (
-                  <li key={index} className="text-base sm:text-sm text-purple-700">
+                  <li key={index} className="text-base sm:text-sm text-foreground">
                     • {pathway}
                   </li>
                 ))}
