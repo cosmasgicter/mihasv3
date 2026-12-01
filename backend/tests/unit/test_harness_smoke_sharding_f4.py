@@ -373,18 +373,70 @@ def _run_steps():
                     yield path.name, job_name, step["run"]
 
 
+_BUN_INSTALL = re.compile(r"\bbun (install|i)\b")
+
+
+def _installs_outside_the_lockfile(line: str) -> bool:
+    """True when a shell line installs JS dependencies other than from ``bun.lock``.
+
+    Each command of the line (split at ``&&``, ``||``, ``;`` and ``|``) that runs ``bun
+    install`` must carry ``--frozen-lockfile``, and a frozen install must not be followed by
+    ``||`` on the same line: ``bun install --frozen-lockfile || bun install || true``, the
+    fallback W2-R1-5 removed from ``build_spa``, installs without the lockfile when the
+    frozen install fails, and ``|| true`` alone would hide that failure (fixall F4-R1-9;
+    the first version of this check looked only for ``--frozen-lockfile`` somewhere on the
+    line, so that fallback passed).
+    """
+    commands = re.split(r"\|\||&&|;|\|", line)
+    if any(_BUN_INSTALL.search(command) and "--frozen-lockfile" not in command for command in commands):
+        return True
+    return bool(re.search(r"\bbun (install|i)\b[^|;&]*--frozen-lockfile[^|;&]*\|\|", line))
+
+
+@pytest.mark.parametrize(
+    ("line", "loose"),
+    [
+        ("bun install --frozen-lockfile", False),
+        ("cd apps/admissions && bun install --frozen-lockfile", False),
+        ("bun install --frozen-lockfile && bun run build", False),
+        ("bun install", True),
+        ("bun i", True),
+        ("cd apps/jobs-ops && bun install", True),
+        ("bun install --frozen-lockfile || bun install || true", True),
+        ("bun install --frozen-lockfile || bun install", True),
+        ("bun install --frozen-lockfile || true", True),
+        ("bun install --frozen-lockfile; bun install", True),
+        ("bun install --frozen-lockfile && bun install left-pad", True),
+    ],
+)
+def test_the_lockfile_check_reads_every_install_on_a_line(line, loose):
+    assert _installs_outside_the_lockfile(line) is loose, line
+
+
+def _run_lines(run: str):
+    """The shell lines of a ``run:`` block, with backslash continuations joined."""
+    return re.sub(r"[ \t]*\\\n\s*", " ", run).splitlines()
+
+
+def test_a_continued_line_is_read_as_one_command():
+    assert _run_lines("bun install --frozen-lockfile \\\n  || bun install\n") == [
+        "bun install --frozen-lockfile || bun install"
+    ]
+    assert _installs_outside_the_lockfile(_run_lines("bun install --frozen-lockfile \\\n  || true\n")[0])
+
+
 def test_every_ci_install_of_js_dependencies_uses_the_lockfile():
     loose = [
         f"{name}:{job}: {line.strip()}"
         for name, job, run in _run_steps()
-        for line in run.splitlines()
-        if re.search(r"\bbun (install|i)\b", line) and "--frozen-lockfile" not in line
+        for line in _run_lines(run)
+        if _installs_outside_the_lockfile(line)
     ]
     assert not loose, "a CI job installs JS dependencies without --frozen-lockfile:\n  " + "\n  ".join(loose)
     others = [
         f"{name}:{job}: {line.strip()}"
         for name, job, run in _run_steps()
-        for line in run.splitlines()
+        for line in _run_lines(run)
         if re.search(r"\b(npm (ci|install|i)|yarn|pnpm)\b", line)
         and not re.search(r"\bnpm install -g [@\w./-]+@\d+\.\d+\.\d+\b", line)
     ]
