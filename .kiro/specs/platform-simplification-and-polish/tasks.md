@@ -1056,6 +1056,11 @@ P1 (simplification) comes first, then P2 (visual quality), following critique §
     - A named person reviews every page in the Audited_Page_Set at 1440×900 and 390×844, against `PRODUCT.md`, `DESIGN.md` and design §12.
     - Record their name, the date and their findings in the evidence summary. Each finding becomes a task in this spec, or a baseline entry with a reason.
     - _Requirements: 19.8_
+    - Stays open: no person has signed. **The three notes the pack itself raised (`CHECKLIST.md`, "Notes") are fixed by fixall F2.9** (decided 2026-11-30 under the owner's full approval); the pack is refreshed in fixall F7:
+      - "Draft restored successfully" (and the picker's "Draft loaded successfully") is no longer a toast over the step's heading (390x844) or the Still needed heading (1440x900). It is a line in the page's flow above the progress summary (`WizardDraftNotice`), with an icon and the words, announced by a polite region that is in the page before its text, dismissed by a 44 px control or by the student's own move to another step.
+      - The Education step's eligibility advisory has no violet text and nothing tinted inside its tinted panel: the regulatory-body, score and competitiveness chips are outlined, the "You can still proceed" and "Alternative Entry Routes" boxes lost their fills (the first also set white text on a near-white tint and opened with a "✓" glyph), and the status icon takes the status-tone map's colour beside the "Eligible"/"Advisory" heading.
+      - The desktop sidebar's identity words ("Beanola Student", "Beanola Admin") wrap instead of truncating, and the block's accessible name is "Admissions, Beanola Student" (or Admin), collapsed or not.
+      - No existing assertion changed. New tests: `tests/unit/wizardDraftNotice.test.tsx`, `eligibilityAdvisoryTokens.test.tsx` and `desktopSidebarIdentity.test.tsx` (all fail before), and in `student-wizard-mobile.spec.ts` "the draft-restored message covers no heading, is announced and can be dismissed", which samples every heading in view for three seconds at 390x844 and 1440x900 and measures the identity words at 1440x900.
 
 - [ ] 36. Final checkpoint: P2 exit and spec completion
   - The rendered gate and axe are green on built pages, and the sign-off from task 35.1 is recorded.

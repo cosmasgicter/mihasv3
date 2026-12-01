@@ -99,6 +99,9 @@ export interface UseWizardControllerResult {
   restoringDraft: boolean
   /** The address asks for a draft load that has not ended yet (`wizardAwaitsDraftLoad`). */
   awaitingDraftLoad: boolean
+  /** "Draft restored/loaded successfully", shown in the page until dismissed (fixall F2.9). */
+  draftNotice: string | null
+  dismissDraftNotice: () => void
   user: ReturnType<typeof useAuth>['user']
   success: boolean
   loading: boolean
@@ -227,6 +230,13 @@ const useWizardController = (): UseWizardControllerResult => {
   const showWarning = useCallback((message: string) => addToast('info', message), [addToast])
   const showSuccess = useCallback((message: string) => addToast('success', message), [addToast])
   const showInfo = useCallback((title: string, message?: string) => addToast('info', message || title), [addToast])
+  // "Draft restored successfully" and "Draft loaded successfully" are shown in the page,
+  // not as a toast (fixall F2.9, the visual sign-off note): the toast covered each step's
+  // heading at 390 px and the Still needed heading at 1440 px. The page renders it with
+  // `WizardDraftNotice`, which is dismissible and announced.
+  const [draftNotice, setDraftNotice] = useState<string | null>(null)
+  const showDraftNotice = useCallback((message: string) => setDraftNotice(message), [])
+  const dismissDraftNotice = useCallback(() => setDraftNotice(null), [])
 
   const navigation = useWizardNavigation()
   const { currentStepIndex, totalSteps, currentStepConfig, isLastStep, goToStep } = navigation
@@ -603,7 +613,8 @@ const useWizardController = (): UseWizardControllerResult => {
     setSubmittedApplication,
     markUploadedFile,
     restorePaymentStatus,
-    showSuccess,
+    // Its only success message is "Draft loaded successfully" (fixall F2.9).
+    showSuccess: showDraftNotice,
     showWarning,
     findProgramId,
     deriveInstitutionLabel,
@@ -892,7 +903,8 @@ const useWizardController = (): UseWizardControllerResult => {
     goToStep,
     markUploadedFile,
     restorePaymentStatus,
-    showSuccess,
+    // Its only success message is "Draft restored successfully" (fixall F2.9).
+    showSuccess: showDraftNotice,
     findProgramId,
     hydrateServerGrades,
     hydrateServerDocuments,
@@ -1041,6 +1053,8 @@ const useWizardController = (): UseWizardControllerResult => {
     authLoading,
     restoringDraft,
     awaitingDraftLoad: wizardAwaitsDraftLoad(draftLoaded, wizardDraftIntent.mode),
+    draftNotice,
+    dismissDraftNotice,
     user,
     success,
     loading,

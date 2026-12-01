@@ -543,6 +543,116 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
     }
   });
 
+  /**
+   * fixall F2.9, the task 35.1 sign-off pack's notes on the wizard.
+   *
+   * The "Draft restored successfully" toast covered the step's heading at 390x844 and
+   * the Still needed heading at 1440x900, for its five seconds after every resume. It
+   * is now a line in the page's flow. So for three seconds after the draft opens, every
+   * heading in view is the element at its own centre (app chrome, the mobile header and
+   * the action bar, excepted); the line is announced by a polite region, and its 44 px
+   * control dismisses it. At 1440x900 the sidebar's identity words are whole.
+   */
+  test('the draft-restored message covers no heading, is announced and can be dismissed', async ({
+    page,
+    gate,
+  }) => {
+    test.setTimeout(240_000);
+    allowHarnessNoise(gate);
+
+    const offering = await configureOffering('Notice');
+    const { email, csrf } = await loginStudent(page);
+    const { applicationId } = await createDraftApplication(page.request, csrf, {
+      canonicalProgramId: offering.canonicalProgramId,
+      intakeId: offering.intakeId,
+      email,
+    });
+
+    for (const viewport of [
+      { label: '390x844', width: 390, height: 844 },
+      { label: '1440x900', width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto(`/student/application-wizard?mode=resume&draftId=${applicationId}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await expect(page.getByTestId('wizard-action-bar')).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('.beanola-preloader')).toHaveCount(0, { timeout: 30_000 });
+
+      // Sampled across the toast's old lifetime, from the moment the steps render.
+      const covered: string[] = [];
+      let checked = 0;
+      for (let sample = 0; sample < 12; sample += 1) {
+        const { inView, hits } = await page.evaluate(() => {
+          const chrome = (el: Element | null) =>
+            Boolean(el?.closest('header, nav, [data-testid="wizard-action-bar"]'));
+          const headings = Array.from(
+            document.querySelectorAll<HTMLElement>('main h1, main h2, main h3, [data-testid="wizard-context-toggle"]'),
+          );
+          const out: string[] = [];
+          let seen = 0;
+          for (const heading of headings) {
+            const rect = heading.getBoundingClientRect();
+            if (rect.width < 2 || rect.height < 2) continue;
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+            seen += 1;
+            const top = document.elementFromPoint(x, y);
+            if (!top || heading.contains(top) || chrome(top)) continue;
+            out.push(
+              `"${(heading.textContent || '').trim().slice(0, 40)}" under ${top.tagName.toLowerCase()}` +
+                `${top.closest('[data-toast-container]') ? ' (toast)' : ''}: "${(top.textContent || '').trim().slice(0, 40)}"`,
+            );
+          }
+          return { inView: seen, hits: out };
+        });
+        checked += inView;
+        covered.push(...hits.map((hit) => `${viewport.label} sample ${sample}: ${hit}`));
+        await page.waitForTimeout(250);
+      }
+      console.log(`[draft-notice] ${viewport.label}: ${checked} heading checks over 12 samples`);
+      expect(checked, `headings were in view at ${viewport.label}`).toBeGreaterThan(0);
+      expect(covered, `no heading is covered at ${viewport.label}`).toEqual([]);
+
+      const notice = page.getByTestId('wizard-draft-notice');
+      await expect(notice).toContainText('Draft restored successfully');
+      const anchored = await notice.evaluate((el) => {
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          const position = getComputedStyle(node).position;
+          if (position === 'fixed' || position === 'sticky' || position === 'absolute') return position;
+        }
+        return null;
+      });
+      expect(anchored, 'the notice sits in the page flow').toBeNull();
+      await expect(page.getByTestId('wizard-draft-notice-announcer')).toHaveText('Draft restored successfully');
+      await expect(page.locator('[data-toast-container]')).not.toContainText('Draft restored');
+
+      if (viewport.width >= 1024) {
+        const identity = await page.getByTestId('sidebar-identity-label').evaluate((el) => ({
+          text: el.textContent,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          textOverflow: getComputedStyle(el).textOverflow,
+          whiteSpace: getComputedStyle(el).whiteSpace,
+        }));
+        console.log(`[sidebar-identity] ${viewport.label} ${JSON.stringify(identity)}`);
+        expect(identity.text).toBe('Beanola Student');
+        expect(identity.textOverflow, 'the identity words are not cut').not.toBe('ellipsis');
+        expect(identity.whiteSpace).not.toBe('nowrap');
+        expect(identity.scrollWidth).toBeLessThanOrEqual(identity.clientWidth + 1);
+        await expect(page.getByRole('img', { name: 'Admissions, Beanola Student' })).toBeVisible();
+      }
+
+      const dismiss = notice.getByRole('button', { name: 'Dismiss this message' });
+      const box = await dismiss.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await dismiss.click();
+      await expect(notice).toHaveCount(0);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // 3. The blockers are the platform's own words
   // ---------------------------------------------------------------------------

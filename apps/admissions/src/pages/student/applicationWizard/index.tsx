@@ -82,6 +82,7 @@ import {
   type WizardValidationError,
 } from "./components/WizardErrorSummary";
 import { WizardActionBar } from "./components/WizardActionBar";
+import { WizardDraftNotice } from "./components/WizardDraftNotice";
 import { WizardStillNeeded } from "./components/WizardStillNeeded";
 import { WizardDraftPicker } from "./components/WizardDraftPicker";
 import { WizardProgressSummary } from "./components/WizardProgressSummary";
@@ -152,6 +153,8 @@ const ApplicationWizardContent = () => {
     authLoading,
     restoringDraft,
     awaitingDraftLoad,
+    draftNotice,
+    dismissDraftNotice,
     user,
     success,
     loading,
@@ -553,27 +556,33 @@ const ApplicationWizardContent = () => {
   const [continueAttemptedSteps, setContinueAttemptedSteps] = useState<
     ReadonlySet<StepKey>
   >(() => new Set());
+  // The draft-restored line belongs to the step the draft opened on; the student's own
+  // move to another step clears it (fixall F2.9). A step the wizard opens by itself
+  // (the resume step, a deep link) does not.
   const wrappedHandleNextStep = useCallback(() => {
     setStepDirection("forward");
+    dismissDraftNotice();
     setContinueAttemptedSteps((attempted) =>
       recordContinueAttempt(attempted, currentStepConfig.key, stepValidation.isValid),
     );
     void handleNextStep();
-  }, [handleNextStep, stepValidation.isValid, currentStepConfig.key]);
+  }, [handleNextStep, stepValidation.isValid, currentStepConfig.key, dismissDraftNotice]);
 
   const wrappedHandlePrevStep = useCallback(() => {
     setStepDirection("backward");
+    dismissDraftNotice();
     handlePrevStep();
-  }, [handlePrevStep]);
+  }, [handlePrevStep, dismissDraftNotice]);
 
   const handleProgressStepClick = useCallback(
     (stepIndex: number) => {
       if (stepIndex >= currentStepIndex) return;
       setStepDirection("backward");
+      dismissDraftNotice();
       flushDraftBeforeLeavingStep();
       goToStep(stepIndex);
     },
-    [currentStepIndex, goToStep, flushDraftBeforeLeavingStep],
+    [currentStepIndex, goToStep, flushDraftBeforeLeavingStep, dismissDraftNotice],
   );
 
   const handleNavigateToStep = useCallback(
@@ -581,11 +590,12 @@ const ApplicationWizardContent = () => {
       const idx = wizardSteps.findIndex((s) => s.key === targetStepKey);
       if (idx >= 0) {
         setStepDirection("backward");
+        dismissDraftNotice();
         flushDraftBeforeLeavingStep();
         goToStep(idx);
       }
     },
-    [goToStep, flushDraftBeforeLeavingStep],
+    [goToStep, flushDraftBeforeLeavingStep, dismissDraftNotice],
   );
 
   // Populate validation errors and focus first errored field on validation error (Req 5.2, 5.3)
@@ -924,6 +934,16 @@ const ApplicationWizardContent = () => {
               <AlertDescription>{deepLinkNotice}</AlertDescription>
             </Alert>
           )}
+
+          {/* In the page's flow, so it covers no heading (fixall F2.9). Dismissing it
+              moves focus to the step, as a step change does, instead of the page. */}
+          <WizardDraftNotice
+            message={draftNotice}
+            onDismiss={() => {
+              dismissDraftNotice();
+              stepContentRef.current?.focus({ preventScroll: true });
+            }}
+          />
 
           <WizardProgressSummary
             stepNumber={currentStepIndex + 1}
