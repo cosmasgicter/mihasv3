@@ -427,44 +427,16 @@ async function measure(
  * where it is most tempting to assume it cannot. All six are run, because R16.7
  * names all six and because a name that wraps to four lines at 320 px can still
  * push a flex row past 1440 px if a sibling refuses to shrink.
+ *
+ * One test per width (fixall F4-R1-6). As one test the six widths took 2.8 min of the
+ * profile's 180 s per-test budget in every CI shard run that had them, and 3.0 min,
+ * a timeout, on one slow local run, so a slower runner would fail a shard on time
+ * alone. Each width now has its own budget, as `axe-viewport-sweep.spec.ts` does for
+ * the same reason (13.1 §6.1). Each test makes the same two measurements, collects
+ * violations the same way, and checks that the long name really is published, so no
+ * width can pass on a vacuous run; the six together assert what the one test did.
  */
-test('a 180-character program name and 120-character intake name hold at all six widths', async ({
-  page,
-  gate,
-}, testInfo) => {
-  allowHarnessNoise(gate);
-  const project = testInfo.project.name;
-  const origin = tenantOrigin(TENANT_HOST);
-  const violations: string[] = [];
-  await installLayoutShiftObserver(page);
-  await loginOnTenantHost(page);
-
-  for (const viewport of VIEWPORTS) {
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    // The wizard is where the program and intake names are chosen and echoed.
-    await page.goto(
-      `${origin}/student/application-wizard?mode=resume&draftId=${world!.longApplicationId}`,
-      { waitUntil: 'domcontentloaded' },
-    );
-    await settled(page);
-    await expect(page.getByTestId('wizard-action-bar')).toBeVisible({ timeout: 60_000 });
-    await page.screenshot({
-      path: join(SHOT_DIR, `long-program-wizard-${viewport.label}-${project}.png`),
-      fullPage: false,
-    });
-    await measure(page, '/student/application-wizard', viewport, project, 'long program+intake', violations);
-
-    // The dashboard row, where STU-05's action density meets a long label.
-    await page.goto(`${origin}/student/dashboard`, { waitUntil: 'domcontentloaded' });
-    await settled(page);
-    await expect(page.getByTestId('student-next-action')).toBeVisible({ timeout: 45_000 });
-    await page.screenshot({
-      path: join(SHOT_DIR, `long-program-dashboard-${viewport.label}-${project}.png`),
-      fullPage: false,
-    });
-    await measure(page, '/student/dashboard', viewport, project, 'long program+intake', violations);
-  }
-
+async function expectLongOfferingNamePublished(page: Page, origin: string, project: string): Promise<void> {
   // The long name really is what the platform published, so the run is not vacuous.
   const listed = await page.request.get(
     `${origin}/api/v1/catalog/programs/?pageSize=200`,
@@ -488,12 +460,52 @@ test('a 180-character program name and 120-character intake name hold at all six
     longRow,
     'the tenant should publish the long offering name this test is measuring',
   ).toBeTruthy();
-  expect(
-    violations,
-    `12 measurements at 6 widths under a 180-character program name and a ` +
-      `120-character intake name; ${violations.length} produced a violation`,
-  ).toEqual([]);
-});
+}
+
+for (const viewport of VIEWPORTS) {
+  test(`a 180-character program name and 120-character intake name hold at ${viewport.label}`, async ({
+    page,
+    gate,
+  }, testInfo) => {
+    allowHarnessNoise(gate);
+    const project = testInfo.project.name;
+    const origin = tenantOrigin(TENANT_HOST);
+    const violations: string[] = [];
+    await installLayoutShiftObserver(page);
+    await loginOnTenantHost(page);
+
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // The wizard is where the program and intake names are chosen and echoed.
+    await page.goto(
+      `${origin}/student/application-wizard?mode=resume&draftId=${world!.longApplicationId}`,
+      { waitUntil: 'domcontentloaded' },
+    );
+    await settled(page);
+    await expect(page.getByTestId('wizard-action-bar')).toBeVisible({ timeout: 60_000 });
+    await page.screenshot({
+      path: join(SHOT_DIR, `long-program-wizard-${viewport.label}-${project}.png`),
+      fullPage: false,
+    });
+    await measure(page, '/student/application-wizard', viewport, project, 'long program+intake', violations);
+
+    // The dashboard row, where STU-05's action density meets a long label.
+    await page.goto(`${origin}/student/dashboard`, { waitUntil: 'domcontentloaded' });
+    await settled(page);
+    await expect(page.getByTestId('student-next-action')).toBeVisible({ timeout: 45_000 });
+    await page.screenshot({
+      path: join(SHOT_DIR, `long-program-dashboard-${viewport.label}-${project}.png`),
+      fullPage: false,
+    });
+    await measure(page, '/student/dashboard', viewport, project, 'long program+intake', violations);
+
+    await expectLongOfferingNamePublished(page, origin, project);
+    expect(
+      violations,
+      `2 measurements at ${viewport.label} under a 180-character program name and a ` +
+        `120-character intake name; ${violations.length} produced a violation`,
+    ).toEqual([]);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // 2. Localized content: RTL, no-word-break CJK, and combining marks
