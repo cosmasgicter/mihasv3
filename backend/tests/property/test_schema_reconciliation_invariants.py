@@ -295,6 +295,48 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
 
 
 # ---------------------------------------------------------------------------
+# Source sets read once per module (fixall F3)
+# ---------------------------------------------------------------------------
+#
+# Each property below draws from a set that is fixed for the whole module: the
+# database's foreign keys, the unmanaged models that have a table, and each
+# script's commit time. They were read again inside every example, and those reads
+# dominated the 2000 ms per-example deadline of Requirement 8.1: on an idle machine
+# enumerating the foreign keys takes about 0.6 s and the 54 scripts' ``git log``
+# about 0.9 s, so under the whole tree's six workers the first example sometimes
+# exceeded the deadline (``DeadlineExceeded``, ``FlakyFailure``: the SETUP baseline
+# of the fixall run and its F3 gates). The sets are read once here, outside the
+# examples; every example still checks every member it draws, under the same
+# deadline.
+
+
+@pytest.fixture(scope="module")
+def foreign_keys(django_db_setup, django_db_blocker):
+    """``(table, column, ref_table, ref_column)`` for every FK of the configured database."""
+    with django_db_blocker.unblock():
+        if connection.vendor != "postgresql":
+            return []
+        return _enumerate_foreign_keys()
+
+
+@pytest.fixture(scope="module")
+def unmanaged_models_with_tables(django_db_setup, django_db_blocker):
+    """The ``managed = False`` models whose table exists on the configured database."""
+    with django_db_blocker.unblock():
+        return [model for model in _iter_unmanaged_models() if _table_exists(model._meta.db_table)]
+
+
+@pytest.fixture(scope="module")
+def script_commit_times():
+    """Each forward script with its commit time, or its file time when git has none."""
+    times = {}
+    for path in _enumerate_migration_scripts():
+        commit_ts = _git_commit_timestamp(path)
+        times[path] = commit_ts if commit_ts is not None else _filesystem_mtime(path)
+    return times
+
+
+# ---------------------------------------------------------------------------
 # FK_Index_Invariant
 # ---------------------------------------------------------------------------
 
@@ -302,7 +344,7 @@ def test_snapshot_invariant_holds_after_simulated_backfill(batch_size: int) -> N
 @pytest.mark.django_db
 @given(data=st.data())
 @settings(max_examples=20, deadline=2000)
-def test_fk_index_invariant_holds(data) -> None:
+def test_fk_index_invariant_holds(foreign_keys, data) -> None:
     """Every drawn foreign-key column on the configured DB has a covering btree index.
 
     The drift-guard ``--check-fk-indexes`` helper enumerates every row
@@ -340,7 +382,7 @@ def test_fk_index_invariant_holds(data) -> None:
             f"active backend is {connection.vendor!r}."
         )
 
-    fks = _enumerate_foreign_keys()
+    fks = foreign_keys
     if not fks:
         pytest.skip(
             "No foreign-key constraints visible on the configured "
@@ -376,7 +418,7 @@ def test_fk_index_invariant_holds(data) -> None:
 @pytest.mark.django_db
 @given(data=st.data())
 @settings(max_examples=20, deadline=2000)
-def test_coverage_invariant_holds(data) -> None:
+def test_coverage_invariant_holds(unmanaged_models_with_tables, data) -> None:
     """Every drawn ``managed=False`` model maps to a real table whose columns include every declared field.
 
     The drift-guard's default check enumerates every Django model with
@@ -409,11 +451,7 @@ def test_coverage_invariant_holds(data) -> None:
     # Filtering up-front keeps the
     # ``st.sampled_from`` source set non-empty and aligns the property
     # with the drift-guard CLI's tolerant default behaviour.
-    available = [
-        model
-        for model in _iter_unmanaged_models()
-        if _table_exists(model._meta.db_table)
-    ]
+    available = unmanaged_models_with_tables
     if not available:
         pytest.skip(
             "No managed=False models have backing tables on the "
@@ -451,7 +489,7 @@ def test_coverage_invariant_holds(data) -> None:
 @pytest.mark.django_db
 @given(data=st.data())
 @settings(max_examples=20, deadline=2000)
-def test_migration_history_coverage(data) -> None:
+def test_migration_history_coverage(script_commit_times, data) -> None:
     """Every drawn forward Migration_Script committed > 7 days ago is recorded in migration_history.
 
     Per Requirement 8.4, the coverage property enumerates every
@@ -506,7 +544,7 @@ def test_migration_history_coverage(data) -> None:
             "coverage property has no recorded set to compare against."
         )
 
-    scripts = _enumerate_migration_scripts()
+    scripts = list(script_commit_times)
     if not scripts:
         pytest.skip(
             "No forward Migration_Scripts under backend/scripts/ — "
@@ -543,11 +581,8 @@ def test_migration_history_coverage(data) -> None:
         if path.name in _COVERAGE_EXEMPT_SCRIPTS:
             continue
 
-        commit_ts = _git_commit_timestamp(path)
-        if commit_ts is not None:
-            timestamp = commit_ts
-        else:
-            timestamp = _filesystem_mtime(path)
+        # The commit time (git, else the file time), read once by the fixture.
+        timestamp = script_commit_times[path]
 
         # Boundary case per R8.4: filenames committed exactly 7 days
         # ago are tolerated. Strict less-than enforces "strictly older
