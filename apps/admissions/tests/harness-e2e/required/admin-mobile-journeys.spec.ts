@@ -425,6 +425,14 @@ test('the applications roster keeps its filters, its pages and every command at 
   ).toBe(await page.locator('[data-roster-filters="desktop"]').locator('select, input').count());
 
   const before = rosterRequests.length;
+  // The filtered answer, waited for below before the page controls are read (fixall F4).
+  const filteredAnswer = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/v1/admin/applications') &&
+      response.url().includes('status=submitted') &&
+      response.request().method() === 'GET',
+    { timeout: 30_000 },
+  );
   await sheet.locator('#mobile-status-filter').selectOption('submitted');
   await expect
     .poll(() => rosterRequests.length, { timeout: 30_000 })
@@ -438,6 +446,16 @@ test('the applications roster keeps its filters, its pages and every command at 
 
   // --- the page controls are reachable and honest ---------------------------
   const indicator = page.getByTestId('roster-page-indicator');
+  // Read the controls once they show the filtered answer (fixall F4). The indicator used
+  // to be read as soon as the filter's request left, so on a slow stack it could still
+  // show the unfiltered page count. If the filtered answer is one page, the test then
+  // clicks a "Next" that the answer disables: on a slow run "Next" stayed disabled for
+  // the whole 30 s (f4-evidence.md, the final pass's shard 3). The indicator must now
+  // say the server's own totalPages for the filtered answer before it is read.
+  const filteredReport = unwrap(await (await filteredAnswer).json());
+  await expect(indicator).toHaveText(new RegExp(`^Page \\d+ of ${Number(filteredReport?.totalPages ?? 1)}$`), {
+    timeout: 30_000,
+  });
   const indicatorText = ((await indicator.textContent()) || '').trim();
   const pageMatch = indicatorText.match(/^Page (\d+) of (\d+)$/);
   expect(pageMatch, `the page indicator should be the server's two numbers (saw "${indicatorText}")`).toBeTruthy();
