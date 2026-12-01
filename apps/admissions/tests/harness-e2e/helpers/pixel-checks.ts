@@ -31,6 +31,7 @@
  * exist for exactly the claims that need a layout engine.
  */
 import { expect, type Page } from '../harness-fixtures';
+import { waitForFiniteAnimations } from './animations';
 
 /** Chromium reports fractional boxes for an inline-flex at `min-height: 44px`. */
 const TOUCH_MIN = 44;
@@ -564,33 +565,19 @@ export interface FirstViewportActionReport {
  * underneath the bottom navigation is not available either.
  *
  * It measures the layout at rest: first it waits until no finite animation runs on the
- * action or on any element that contains it (fixall F4). The dashboard's sections enter
- * with `animate-fade-in-up` (`StaggerItem`: `translateY(20px)` to 0 over 300 ms, after a
- * 0.08 s step per section), and Playwright counts an element at opacity 0 as visible, so
- * a measurement taken as soon as the action was visible could catch it up to 20 px low.
- * On a CI runner it did: the action measured 8.8 px low, 0.844 px under the bottom
- * navigation at 320x568, and GATE-13.3-16 failed (run 46611714445, job 142518371614);
- * the rerun measured it at rest, 8 px clear. Infinite animations (a shimmer, a pulse)
- * are not waited for.
+ * action or on any element that contains it (fixall F4, `waitForFiniteAnimations`). The
+ * dashboard's sections enter with `animate-fade-in-up` (`StaggerItem`: `translateY(20px)`
+ * to 0 over 300 ms, after a 0.08 s step per section), and Playwright counts an element at
+ * opacity 0 as visible, so a measurement taken as soon as the action was visible could
+ * catch it up to 20 px low. On a CI runner it did: the action measured 8.8 px low,
+ * 0.844 px under the bottom navigation at 320x568, and GATE-13.3-16 failed (run
+ * 46611714445, job 142518371614); the rerun measured it at rest, 8 px clear.
  */
 export async function measureFirstViewportAction(
   page: Page,
   selector: string,
 ): Promise<FirstViewportActionReport> {
-  await page.waitForFunction(
-    (sel) => {
-      const el = document.querySelector(sel);
-      if (!el) return true;
-      return !document.getAnimations().some((animation) => {
-        if (animation.playState !== 'running') return false;
-        if (animation.effect?.getComputedTiming().iterations === Infinity) return false;
-        const target = (animation.effect as KeyframeEffect | null)?.target;
-        return target instanceof Element && target.contains(el);
-      });
-    },
-    selector,
-    { timeout: 10_000 },
-  );
+  await waitForFiniteAnimations(page, { around: selector });
   await page.evaluate(() => window.scrollTo(0, 0));
   return page.evaluate((sel) => {
     const el = document.querySelector<HTMLElement>(sel);

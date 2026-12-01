@@ -68,6 +68,7 @@ import { join } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 
+import { waitForFiniteAnimations } from '../helpers/animations';
 import { evidenceDir } from '../helpers/evidence-dir';
 import { test, expect, type Page } from '../harness-fixtures';
 import {
@@ -311,8 +312,18 @@ async function expectTouchTargets(page: Page, selector: string, surface: string)
   expect(undersized, `${surface}: every target should be ≥ 44 px`).toEqual([]);
 }
 
-/** Zero critical/serious axe violations; moderate/minor are reported, not fatal. */
+/**
+ * Zero critical/serious axe violations; moderate/minor are reported, not fatal.
+ *
+ * The scan runs on the page at rest (fixall F4): axe computes contrast from the painted
+ * colour, opacity included, and the tracker's help section slides in after a 300 ms
+ * delay, so a scan started as soon as the preloader left could read its text mid-fade.
+ * On a CI runner it did: `color-contrast` on every line of that section at 1280 (run
+ * 46637516413, job 142607824944), text that is 7.59:1 at rest. The whole page is still
+ * scanned; nothing is excluded.
+ */
 async function expectNoBlockingA11yViolations(page: Page, label: string): Promise<void> {
+  await waitForFiniteAnimations(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
