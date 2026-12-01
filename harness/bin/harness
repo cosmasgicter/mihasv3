@@ -14,6 +14,10 @@
 #
 # Optional environment: HARNESS_COMPOSE_OVERRIDE=<path> adds one extra compose file to every
 # compose call (for example to remap host ports another stack already holds); unset in CI.
+# HARNESS_SHARD=i/n makes `smoke` and `e2e` run shard i of n of the two required projects
+# (Playwright --shard) and run gatecheck-negative on shard 1 only; the drain check still
+# runs on every shard. Unset or empty, they run every test, as they always have. CI's
+# v2-harness-smoke.yml runs `smoke` once per shard, i = 1..4, each on its own fresh stack.
 #
 # Clean-machine prerequisites: Docker + Docker Compose v2, and Bun (the repo's
 # standard JS runtime) for the frontend build. No production credentials, no
@@ -98,6 +102,20 @@ log()  { printf '\033[36m[harness]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[32m[harness] ✓ %s\033[0m\n' "$*"; }
 err()  { printf '\033[31m[harness] ✗ %s\033[0m\n' "$*" >&2; }
 
+# --- sharding of the required projects (fixall F4.1) ------------------------------
+# CI splits the broad matrix into four jobs because the two required projects run
+# serially and take longer together than a job may run (ci-green-2026-11-20 diagnosis,
+# section 4). Checked here, before anything is built or started, so a mistyped value
+# fails at once. Up to three digits each side, so the numbers stay small.
+SHARD="${HARNESS_SHARD:-}"
+if [ -n "${SHARD}" ]; then
+  if ! [[ "${SHARD}" =~ ^([1-9][0-9]{0,2})/([1-9][0-9]{0,2})$ ]] \
+    || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
+    err "HARNESS_SHARD must be i/n with 1 <= i <= n, for example 2/4 (got '${SHARD}')"
+    exit 2
+  fi
+fi
+
 # --- frontend build -------------------------------------------------------
 build_spa() {
   log "building admissions SPA (bun) -> apps/admissions/dist"
@@ -179,14 +197,24 @@ ensure_browser() {
 }
 
 run_required() {
-  log "running strict Playwright required projects (must PASS, zero skips)"
+  # With HARNESS_SHARD=i/n, Playwright runs shard i of the two projects together: it
+  # splits whole files (fullyParallel is off) into n parts of about equal test count.
+  local shard_args=()
+  if [ -n "${SHARD}" ]; then shard_args=(--shard="${SHARD}"); fi
+  log "running strict Playwright required projects${SHARD:+, shard ${SHARD}} (must PASS, zero skips)"
   mkdir -p "${EVIDENCE_DIR}"
-  ( cd "${ADMISSIONS_DIR}" && PLAYWRIGHT_BASE_URL="${EDGE_URL}" bunx playwright test -c "${PW_CONFIG}" --project=chromium-required --project=mobile-required )
+  ( cd "${ADMISSIONS_DIR}" && PLAYWRIGHT_BASE_URL="${EDGE_URL}" bunx playwright test -c "${PW_CONFIG}" --project=chromium-required --project=mobile-required ${shard_args[@]+"${shard_args[@]}"} )
   cp -f "${EVIDENCE_DIR}/playwright-report.json" "${EVIDENCE_DIR}/playwright-required-report.json" 2>/dev/null || true
-  ok "required projects passed (desktop + mobile)"
+  ok "required projects passed (desktop + mobile${SHARD:+, shard ${SHARD}})"
 }
 
 run_gatecheck() {
+  # The gatecheck project proves the gates fire. It needs to run once per smoke, not once
+  # per shard, so a sharded run does it on shard 1.
+  if [ -n "${SHARD}" ] && [ "${SHARD%%/*}" != "1" ]; then
+    log "gatecheck project: runs on shard 1 only; this is shard ${SHARD}"
+    return 0
+  fi
   log "running gatecheck project (must FAIL — proves the gates fire)"
   set +e
   ( cd "${ADMISSIONS_DIR}" && PLAYWRIGHT_BASE_URL="${EDGE_URL}" bunx playwright test -c "${PW_CONFIG}" --project=gatecheck-negative )
@@ -219,6 +247,9 @@ write_evidence() {
     echo "- api_url: ${API_URL}"
     echo "- mailpit_url: ${MAILPIT_URL}"
     echo "- adapter_url: ${ADAPTER_URL}"
+    if [ -n "${SHARD}" ]; then
+      echo "- shard: ${SHARD} (of the two required projects; gatecheck-negative runs on shard 1)"
+    fi
     echo
     echo "## compose services"
     echo '```'

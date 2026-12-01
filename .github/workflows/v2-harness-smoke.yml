@@ -15,6 +15,15 @@ name: V2 Isolated Harness Smoke (task 0.4)
 # uploaded as a CI artefact (R18.5). This never touches Neon, Cloudflare R2,
 # Zoho, Resend, or the real Lenco gateway — every dependency is local.
 #
+# Four shards (fixall F4.1, ci-green-2026-11-20 diagnosis section 4). The two required
+# projects run serially and take about 70 minutes together, longer than a job may run, so
+# the single job hit its time limit on every run. Each matrix job runs the same command
+# with HARNESS_SHARD=i/4 on its own runner, so on its own fresh stack: shard i of the two
+# required projects (Playwright --shard, whole files balanced by test count), the
+# gatecheck-negative project on shard 1 only, and the drain check on every shard. One
+# shard failing does not cancel the others. Plain `harness smoke`, with no HARNESS_SHARD,
+# still runs everything in one go, as a local run does.
+#
 # This workflow is intentionally SEPARATE from ci.yml so it does not disturb
 # unrelated in-flight workflow changes, and is path/dispatch-scoped so it does
 # not block routine PRs.
@@ -42,11 +51,18 @@ concurrency:
 
 jobs:
   harness-smoke:
+    name: harness-smoke (shard ${{ matrix.shard }} of 4)
     # Pinned to ubuntu-24.04: ubuntu-latest is now Ubuntu 26.04, which Playwright 1.58.2
     # (apps/admissions/package.json) does not support, so Chromium cannot be installed.
     # Follow-up: upgrade Playwright to a version that supports Ubuntu 26.04, then unpin.
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # A shard runs about 3 minutes of set-up and 12 to 25 minutes of tests.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # HARNESS_SHARD below is "<shard>/4": keep its total equal to this list's length.
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -66,18 +82,19 @@ jobs:
       # convention) and the upload below publishes it as a CI artefact. Nothing here writes
       # into a tracked path: raw evidence artefacts under docs/v2-evidence/ are untracked
       # (platform-simplification task 11.3, requirements 4.1 and 4.2).
-      - name: Run the one-command isolated harness smoke
+      - name: Run the one-command isolated harness smoke, one shard
         env:
-          V2_EVIDENCE_RUN_ID: ci-${{ github.run_id }}
+          V2_EVIDENCE_RUN_ID: ci-${{ github.run_id }}-shard-${{ matrix.shard }}
+          HARNESS_SHARD: ${{ matrix.shard }}/4
         run: bash harness/bin/harness smoke
       # The smoke run evidence (compose status, drain gate, Playwright required and
-      # gatecheck reports, smoke-run.md with the candidate commit) is the CI artefact.
-      # Always upload so a failing run is diagnosable.
+      # gatecheck reports, smoke-run.md with the candidate commit and the shard) is the CI
+      # artefact, one per shard. Always upload so a failing run is diagnosable.
       - name: Upload harness smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v2-harness-smoke-evidence
+          name: v2-harness-smoke-evidence-shard-${{ matrix.shard }}
           path: apps/admissions/test-results/harness-evidence/
           retention-days: 30
       # On any failure, capture container logs to aid triage.
