@@ -360,6 +360,12 @@
   section in `docs/runbooks/payment-hardening-rollout.md` (or create
   `docs/runbooks/perf-flags.md`).
   _Requirements: R12.3_
+  - Superseded (recorded 2026-12-01, fixall F3.11, finding W3-R2-2; decided 2026-11-30
+    under the owner's full approval). Platform-simplification task 16.2 (decision D7
+    option A, 2026-11-21) removed the catalogue cache with its flag, so
+    `PERF_CACHE_CATALOG=true` does nothing and there is no value to document.
+    `docs/runbooks/perf-flags.md` records the removal, the measurement and why. The box
+    stays unchecked because nothing was done under this task.
 
 ## Phase 11 — Final Rollup: production-launch-ready (R13)
 
