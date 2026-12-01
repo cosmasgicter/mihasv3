@@ -46,7 +46,7 @@ inclusion: always
 | Framework | Django 5 + Django REST Framework | Active server implementation |
 | Runtime | Python 3.12+ | Repo config targets Python 3.12+; host virtual environments use Python 3.12 (not 3.14, which may lack wheels) |
 | Dependencies | pip-tools locks with hashes | `backend/requirements.in` (runtime) and `requirements-dev.in` (tests) compile to `requirements.txt` and `requirements-dev.txt`; the image installs `requirements.txt` only |
-| App server | Uvicorn (ASGI) | Deployed backend entrypoint is `config.asgi:application` |
+| App server | Uvicorn (ASGI) | Deployed backend entrypoint is `config.asgi:application`. Database connections are not kept between requests: `backend/config/settings/base.py` sets `conn_max_age=0` for production, staging, the harness and local_real (fixall F4), because under ASGI each request's synchronous code runs in a thread of its own, so a connection is never reused and a persistent one stays open until garbage collection (production's Postgres allows 50). `dev.py` (runserver, pytest) keeps 600; Celery closes its connections after every task. Put a pooler in front if connection set-up cost ever matters |
 | Data | Neon Postgres | Admissions and jobs-ops backend runtime database |
 | Async | Celery + Redis | Background work, retries, and periodic tasks |
 | Storage | Cloudflare R2 via `django-storages` | Signed URL workflow. MinIO locally and in CI; `S3_PUBLIC_ENDPOINT_URL` for browser-facing signatures; `S3_SIGNED_URL_TTL_SECONDS` (10-3600, default 900) |
