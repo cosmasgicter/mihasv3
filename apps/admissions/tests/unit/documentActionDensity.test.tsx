@@ -147,8 +147,18 @@ function prominentControls(container: HTMLElement): HTMLButtonElement[] {
  * the first render.
  */
 async function letterReadAnswered() {
-  await waitFor(() =>
-    expect(screen.queryByRole('button', { name: /checking letter setup/i, hidden: true })).toBeNull(),
+  await waitFor(
+    () => {
+      expect(screen.queryByRole('button', { name: /checking letter setup/i, hidden: true })).toBeNull()
+      // The letter reports its answer to the panel from an effect, so the panel's
+      // sentence and its count of hidden commands follow a commit after the letter's
+      // own control. Waiting for the control alone let a case read the sentence while
+      // it still said "Checking whether…" (fixall F3: the whole admissions suite failed
+      // so once on this device).
+      expect(screen.getByTestId('document-status-summary').textContent).not.toMatch(/checking whether/i)
+    },
+    // The same end state, given longer than the default second on a loaded machine.
+    { timeout: 5_000 },
   )
 }
 /**
