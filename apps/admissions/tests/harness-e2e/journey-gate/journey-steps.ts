@@ -5,7 +5,7 @@
  * evidence do. None of them reads or writes the database or calls an API a student's
  * browser would not.
  */
-import { expect, type BrowserContext, type Locator, type Page, type Response } from '@playwright/test';
+import { errors, expect, type BrowserContext, type Locator, type Page, type Response } from '@playwright/test';
 import { tenantOrigin } from '../helpers/api';
 
 /** The seeded school host the gate registers on (an example tenant, not the platform). */
@@ -156,6 +156,35 @@ export async function installUploadProgressProbe(context: BrowserContext): Promi
 
 export function readUploadProgress(page: Page): Promise<number[]> {
   return page.evaluate(() => (window as unknown as { __uploadProgress?: number[] }).__uploadProgress ?? []);
+}
+
+/** How long {@link prepareIfOffered} lets the enabled check wait for its element. */
+export const PREPARE_ENABLED_CHECK_MS = 1_000;
+
+/**
+ * Press an official document's "Prepare" if it is an enabled action now; otherwise leave
+ * it (fixall F4-R1-4). The caller then requires "Open" to appear, as before.
+ *
+ * The control changes on its own: a slip the platform is already generating reads
+ * "Preparing…" (disabled) and becomes "Open" when it is ready, and neither matches
+ * `/Prepare/`. `isVisible()` answers at once, but `isEnabled()` waits for a matching
+ * element for the whole action timeout, so a "Prepare" seen by `isVisible()` and gone a
+ * moment later made the unbounded check wait 30 s and fail the journey gate at step 12
+ * (F4's final local pass). The enabled check is bounded, and its expiry reads as "not an
+ * enabled action now". Any other error still fails.
+ */
+export async function prepareIfOffered(prepare: Locator): Promise<void> {
+  const offered = async (): Promise<boolean> =>
+    (await prepare.isVisible()) &&
+    (await prepare.isEnabled({ timeout: PREPARE_ENABLED_CHECK_MS }).catch((error: unknown) => {
+      if (error instanceof errors.TimeoutError) return false;
+      throw error;
+    }));
+  if (!(await offered())) return;
+  await prepare.click({ timeout: 5_000 }).catch(async (error) => {
+    // Swapped for "Open" (or went busy) between the check and the click.
+    if (await offered()) throw error;
+  });
 }
 
 /** The View link for a document row, by the label its requirement card carries. */

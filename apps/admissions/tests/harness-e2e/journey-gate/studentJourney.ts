@@ -31,6 +31,7 @@ import {
   observeUploads,
   openInPopup,
   openOrDownload,
+  prepareIfOffered,
   readUploadProgress,
   registerThroughUi,
   SLIP_INPUT,
@@ -238,12 +239,7 @@ export async function runStudentJourney(
     // reads "Preparing…" and is disabled until it turns into "Open". Click
     // Prepare only when it is an enabled action; "Open" must appear either way.
     await expect(prepare.or(open).first()).toBeVisible({ timeout: 60_000 });
-    if ((await prepare.isVisible()) && (await prepare.isEnabled())) {
-      await prepare.click({ timeout: 5_000 }).catch(async (error) => {
-        // Swapped for "Open" (or went busy) between the check and the click.
-        if ((await prepare.isVisible()) && (await prepare.isEnabled())) throw error;
-      });
-    }
+    await prepareIfOffered(prepare);
     await expect(open).toBeVisible({ timeout: 90_000 });
     const opened = await openInPopup(context, open, STORAGE_ORIGIN);
     expect(opened.status, 'slip popup').toBe(200);
@@ -304,11 +300,7 @@ export async function runStudentJourney(
     const prepare = letter.getByRole('button', { name: /Prepare/ });
     const open = letter.getByRole('link', { name: /^Open/ });
     await expect(prepare.or(open).first()).toBeVisible({ timeout: 60_000 });
-    if ((await prepare.isVisible()) && (await prepare.isEnabled())) {
-      await prepare.click({ timeout: 5_000 }).catch(async (error) => {
-        if ((await prepare.isVisible()) && (await prepare.isEnabled())) throw error;
-      });
-    }
+    await prepareIfOffered(prepare);
     await expect(open).toBeVisible({ timeout: 90_000 });
     const opened = await openInPopup(context, open, STORAGE_ORIGIN);
     expect(opened.status, 'letter popup').toBe(200);
