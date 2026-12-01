@@ -22,6 +22,18 @@
  * 4. it is at least 44 px tall and tall enough for its text;
  * 5. the page does not scroll sideways.
  *
+ * The wizard's draft-choice screen (a bare visit with a saved draft) is measured too,
+ * for its "Start a new application" action, which wraps the same way but is the
+ * outline variant while drafts are listed, so it is picked by its name (fixall F2.4,
+ * review finding F2-R1-5).
+ *
+ * Not measured here, and why (F2-R1-5): the success screen's "Download slip" renders
+ * only in the wizard's in-memory state after the student's own submission, and the
+ * assignment recovery panel's "Choose another intake" only when the assignment
+ * preview answers NO_ELIGIBLE_OFFERING or a submit-time reassignment fails. Neither is
+ * reachable by a URL; each case would need a whole submission or a catalogue change.
+ * Both use the same wrapping classes and Button sizes as the actions measured here.
+ *
  * Runs with the strict harness gates in both required projects; measurements are
  * attached as JSON.
  */
@@ -92,8 +104,8 @@ test.afterAll(async () => {
   }
 });
 
-async function measurePrimaryActions(page: Page, label: string): Promise<PageMeasurement> {
-  return page.evaluate((pageLabel) => {
+async function measurePrimaryActions(page: Page, label: string, named: string[] = []): Promise<PageMeasurement> {
+  return page.evaluate(({ pageLabel, names }) => {
     const root = document.documentElement;
     const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     const primary = Array.from(document.querySelectorAll<HTMLElement>('[data-text-role="control"]')).filter((el) => {
@@ -101,7 +113,8 @@ async function measurePrimaryActions(page: Page, label: string): Promise<PageMea
       if (r.width === 0 || r.height === 0) return false;
       const style = getComputedStyle(el);
       if (style.visibility === 'hidden' || style.display === 'none') return false;
-      return el.classList.contains('bg-primary') || el.classList.contains('bg-success');
+      const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+      return el.classList.contains('bg-primary') || el.classList.contains('bg-success') || names.includes(text);
     });
     /** A word's width on one line, in the font the action sets it in. */
     const oneLineWidth = (word: string, ref: Element): number => {
@@ -173,7 +186,7 @@ async function measurePrimaryActions(page: Page, label: string): Promise<PageMea
       scrollWidth: root.scrollWidth,
       actions,
     };
-  }, label);
+  }, { pageLabel: label, names: named });
 }
 
 async function openWizardStep(page: Page, applicationId: string, step: string): Promise<void> {
@@ -252,6 +265,20 @@ for (const viewport of VIEWPORTS) {
         await openWizardStep(page, world!.draftApplicationId, step);
         measured.push(await measurePrimaryActions(page, `wizard ${step}`));
       }
+
+      // The draft-choice screen: a bare visit with a saved draft stops there.
+      await page.goto('/student/application-wizard', { waitUntil: 'domcontentloaded' });
+      const startNew = page.getByRole('button', { name: 'Start a new application' });
+      await expect(startNew).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('.beanola-preloader')).toHaveCount(0, { timeout: 30_000 });
+      await settled(page);
+      await page.waitForTimeout(400);
+      const choice = await measurePrimaryActions(page, 'wizard draft choice', ['Start a new application']);
+      expect(
+        choice.actions.some((a) => a.text === 'Start a new application'),
+        'the draft-choice screen\'s "Start a new application" is measured',
+      ).toBe(true);
+      measured.push(choice);
 
       await testInfo.attach(`primary-actions-${viewport.width}x${viewport.height}-${size.label}.json`, {
         body: JSON.stringify(measured, null, 2),
