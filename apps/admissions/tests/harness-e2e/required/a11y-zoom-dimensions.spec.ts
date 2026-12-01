@@ -121,6 +121,12 @@ test('the dashboard is fully operable by keyboard, with a visible focus indicato
   await page.goto('/student/dashboard', { waitUntil: 'domcontentloaded' });
   await settled(page);
   await expect(page.getByTestId('student-next-action')).toBeVisible({ timeout: 45_000 });
+  // The panel is visible while it still reads the next action (a pulse placeholder, no
+  // control), so wait for the action itself before walking (fixall F4). Without this, a
+  // slow read made the walk pass the panel before its link existed: 17 stops, from "Log
+  // out" straight to "Refresh", and the action present by the failure screenshot
+  // (f4-evidence.md, the final pass's unsharded run).
+  await expect(page.locator('[data-testid="next-action-primary"]').first()).toBeVisible({ timeout: 45_000 });
 
   const stops: {
     index: number;
