@@ -181,8 +181,9 @@ def test_rendered_gate_job_runs_the_harness_command_and_installs_no_browser_of_i
     assert steps["Run the rendered design gate and compare with the baseline"]["run"] == (
         "bash harness/bin/harness rendered-gate"
     )
-    # The harness's own install falls back to `bun install` quietly, so the job fails on
-    # lockfile drift only through this step, which runs before the gate.
+    # The install is its own step, before the gate, so lockfile drift fails the job before
+    # any stack is built. (The harness's own install is frozen too since fixall F4.2, and
+    # test_harness_smoke_sharding_f4.py pins that it stops on failure.)
     names = [step.get("name") for step in job["steps"]]
     install = "Install dependencies from the lockfile"
     assert steps[install]["run"] == "bun install --frozen-lockfile"

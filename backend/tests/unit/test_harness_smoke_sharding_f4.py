@@ -1,4 +1,4 @@
-"""fixall F4.1: the broad matrix runs as four CI shards.
+"""fixall F4.1 and F4.2: the broad matrix runs as four CI shards, and every install uses the lockfile.
 
 F4.1 (ci-green-2026-11-20 diagnosis, section 4). The two required projects run serially
 (``workers: 1``) and take about 70 minutes together, so the single ``harness-smoke`` job hit
@@ -13,6 +13,11 @@ times, one job per shard, each on its own runner and so on its own fresh stack:
 * plain ``harness smoke`` (no ``HARNESS_SHARD``) is unchanged: every required test, then the
   gatecheck project, then the drain check.
 
+F4.2 (finding W2-R1-5). Every CI job that installs JavaScript dependencies runs
+``bun install --frozen-lockfile``, and ``build_spa`` fails loudly when that install fails,
+where it used to fall back to a plain ``bun install`` (which rewrites ``bun.lock``) and then
+to ``|| true``, with all output discarded.
+
 The script tests run a copy of ``harness/bin/harness`` in an empty repository layout under
 ``tmp_path`` (the script finds its repository from its own location, so nothing is written
 into this checkout), with stub ``bun``, ``bunx``, ``docker``, ``curl`` and ``git`` first on
@@ -21,6 +26,7 @@ into this checkout), with stub ``bun``, ``bunx``, ``docker``, ``curl`` and ``git
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -277,6 +283,40 @@ def test_a_malformed_shard_stops_before_anything_starts(tmp_path, shard):
 
 
 # --------------------------------------------------------------------------------------- #
+# F4.2: build_spa installs from the lockfile only, and fails loudly
+# --------------------------------------------------------------------------------------- #
+
+
+@needs_bash
+def test_build_fails_loudly_when_the_lockfile_install_fails(tmp_path):
+    result, calls, _ = _run(tmp_path, "build", STUB_FROZEN_EXIT="1")
+    assert result.returncode == 1
+    assert calls == ["bun install --frozen-lockfile"], (
+        "after a failed lockfile install the build must stop: no plain `bun install` "
+        f"(which rewrites bun.lock) and no build. Calls: {calls}"
+    )
+    assert "lockfile had changes, but lockfile is frozen" in result.stderr, "bun's own message is shown"
+    assert "bun install --frozen-lockfile failed" in result.stderr
+
+
+@needs_bash
+def test_build_installs_at_the_repository_root_from_the_lockfile(tmp_path):
+    root, stubs, log = _sandbox(tmp_path)
+    result = subprocess.run(
+        [BASH or "/bin/bash", str(root / "harness" / "bin" / "harness"), "build"],
+        cwd=tmp_path,
+        env={"PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    rows = [line.split("\t", 1) for line in log.read_text().splitlines()]
+    installs = [(cwd, call) for cwd, call in rows if call.startswith("bun install")]
+    assert installs == [("", "bun install --frozen-lockfile")], installs
+
+
+# --------------------------------------------------------------------------------------- #
 # the workflows
 # --------------------------------------------------------------------------------------- #
 
@@ -309,6 +349,13 @@ def test_the_smoke_workflow_runs_four_independent_shards():
     assert "continue-on-error" not in SMOKE_WORKFLOW.read_text()
 
 
+def test_the_smoke_job_installs_from_the_lockfile_before_the_smoke():
+    names = [step.get("name") for step in _smoke_job()["steps"]]
+    runs = [step.get("run") for step in _smoke_job()["steps"]]
+    install = runs.index("bun install --frozen-lockfile")
+    assert install < runs.index("bash harness/bin/harness smoke"), names
+
+
 def test_the_smoke_job_keeps_the_ubuntu_24_04_pin_and_its_note():
     assert _smoke_job()["runs-on"] == "ubuntu-24.04"
     text = SMOKE_WORKFLOW.read_text()
@@ -316,3 +363,39 @@ def test_the_smoke_job_keeps_the_ubuntu_24_04_pin_and_its_note():
     note = job_text[: job_text.index("runs-on:")]
     assert "Pinned to ubuntu-24.04" in note
     assert "Follow-up: upgrade Playwright to a version that supports Ubuntu 26.04, then unpin." in note
+
+
+def _run_steps():
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job_name, job in (_workflow(path).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                if "run" in step:
+                    yield path.name, job_name, step["run"]
+
+
+def test_every_ci_install_of_js_dependencies_uses_the_lockfile():
+    loose = [
+        f"{name}:{job}: {line.strip()}"
+        for name, job, run in _run_steps()
+        for line in run.splitlines()
+        if re.search(r"\bbun (install|i)\b", line) and "--frozen-lockfile" not in line
+    ]
+    assert not loose, "a CI job installs JS dependencies without --frozen-lockfile:\n  " + "\n  ".join(loose)
+    others = [
+        f"{name}:{job}: {line.strip()}"
+        for name, job, run in _run_steps()
+        for line in run.splitlines()
+        if re.search(r"\b(npm (ci|install|i)|yarn|pnpm)\b", line)
+        and not re.search(r"\bnpm install -g [@\w./-]+@\d+\.\d+\.\d+\b", line)
+    ]
+    assert not others, (
+        "only a global tool pinned to an exact version may be installed outside the lockfile:\n  "
+        + "\n  ".join(others)
+    )
+
+
+@pytest.mark.parametrize("job", ["admissions", "jobs-ops", "frontend-drift-guards"])
+def test_the_frontend_ci_jobs_install_from_the_lockfile(job):
+    steps = _workflow(WORKFLOWS / "ci.yml")["jobs"][job]["steps"]
+    installs = [step for step in steps if "bun install" in step.get("run", "")]
+    assert [step["run"] for step in installs] == ["bun install --frozen-lockfile"], job

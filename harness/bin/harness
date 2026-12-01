@@ -119,7 +119,15 @@ fi
 # --- frontend build -------------------------------------------------------
 build_spa() {
   log "building admissions SPA (bun) -> apps/admissions/dist"
-  ( cd "${REPO_ROOT}" && bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null 2>&1 || true )
+  # The lockfile is the install's only input (fixall F4.2, finding W2-R1-5). A failed
+  # install stops the build and shows bun's output; it never falls back to a plain
+  # `bun install`, which would rewrite bun.lock, or carries on regardless.
+  local install_output
+  if ! install_output="$(cd "${REPO_ROOT}" && bun install --frozen-lockfile 2>&1)"; then
+    printf '%s\n' "${install_output}" >&2
+    err "bun install --frozen-lockfile failed (output above). If package.json changed on purpose, run 'bun install' and commit bun.lock."
+    exit 1
+  fi
   ( cd "${ADMISSIONS_DIR}" && bun run build )
   [ -f "${ADMISSIONS_DIR}/dist/index.html" ] || { err "SPA build produced no dist/index.html"; exit 1; }
   # A local build must name no host outside the stack (task 3.7, R1.11). A preconnect

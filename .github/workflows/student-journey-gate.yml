@@ -165,8 +165,9 @@ jobs:
           docker --version
           docker compose version
           bun --version
-      # The harness falls back to a plain `bun install` when the frozen install fails,
-      # quietly, so this step is what fails the job on lockfile drift.
+      # Its own step, so the job log shows the install and lockfile drift fails the job
+      # before any stack is built. The harness installs from the lockfile too and stops on
+      # any failure (fixall F4.2; it used to fall back to a plain `bun install` quietly).
       - name: Install dependencies from the lockfile
         if: steps.changes.outputs.relevant == 'true'
         run: bun install --frozen-lockfile

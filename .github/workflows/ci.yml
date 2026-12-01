@@ -290,7 +290,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install
+      - run: bun install --frozen-lockfile
         working-directory: apps/admissions
       - name: Type check
         id: suite-type-check
@@ -362,7 +362,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install
+      - run: bun install --frozen-lockfile
         working-directory: apps/jobs-ops
       - name: Type check
         run: bun run type-check
@@ -567,7 +567,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun install
+      - run: bun install --frozen-lockfile
         working-directory: apps/admissions
       - name: Frontend Drift_Guard inventory (brand, document-flow, payment-status, error-code, role mirror, application-lifecycle)
         run: |

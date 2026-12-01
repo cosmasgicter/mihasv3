@@ -78,6 +78,11 @@ jobs:
           docker compose version
           bun --version
 
+      # Its own step, so the job log shows the install; the harness installs from the
+      # lockfile too and stops on any failure (fixall F4.2).
+      - name: Install dependencies from the lockfile
+        run: bun install --frozen-lockfile
+
       # The run writes to a run-scoped directory (the default of the evidence-dir
       # convention) and the upload below publishes it as a CI artefact. Nothing here writes
       # into a tracked path: raw evidence artefacts under docs/v2-evidence/ are untracked
