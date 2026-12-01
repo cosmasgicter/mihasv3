@@ -16,6 +16,30 @@ from django.core.cache import cache  # noqa: E402
 from django.db import connection  # noqa: E402
 
 
+def pytest_collection_modifyitems(session, config, items):
+    """Run each collected test once (fixall F3.6, finding W3-R1-6).
+
+    pytest drops a directory named twice on the command line, but it collects a
+    file once for every time it is named, so a selection that lists a file twice
+    ran each of its tests twice. For a ``@given`` method the second run has a new
+    instance as ``self``, and Hypothesis's ``differing_executors`` health check
+    fails it: ``test_capability_endpoint_shape.py`` in finish-2026-11-21 W3. The
+    first item of each node id is kept and the others are reported as deselected,
+    so the run's summary counts them. ``--keep-duplicates`` keeps every item, as
+    asked.
+    """
+    if config.getoption("keepduplicates", False):
+        return
+    seen: set[str] = set()
+    kept, duplicates = [], []
+    for item in items:
+        (duplicates if item.nodeid in seen else kept).append(item)
+        seen.add(item.nodeid)
+    if duplicates:
+        config.hook.pytest_deselected(items=duplicates)
+        items[:] = kept
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _guard_test_database_host():
     """Abort before the test database is created when the host is not local.
