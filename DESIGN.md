@@ -174,6 +174,19 @@ skeleton screens.
 ### Composition rules
 
 - One container deep. `SectionCard > content`, never `SectionCard > Card > Card`.
+- **Below `sm`, the phone chrome's side padding and gaps are pixels** (decided
+  2026-11-30 under the owner's full approval; fixall F2.2 to F2.4). As rems they
+  doubled with a 200% text setting and took a phone's width from the text, which then
+  truncated, broke inside a word or spilled out. So below `sm` these are pixel values
+  equal to their token's value at the default 16 px root: `BottomNavigation`'s padding
+  and gaps, `MobilePageHeader`'s chrome, `PageShell`'s and `SectionCard`'s side
+  padding, `Button`'s side padding (xs 8, sm 12, default and md 16, and lg and xl 16
+  on a phone), the Container's `--content-padding` (16px), and the next-action panel,
+  the dashboard's application row and the payment method panels. They are written as
+  arbitrary values (`px-[16px]`, `gap-[4px]`, `px-[8px]`), each with a comment that
+  names the decision. Font sizes stay on the rem type scale, and from `sm` up the
+  spacing does too. A change to a `--space-*` token does not reach these pixel
+  values, so change both.
 - Buttons use `Button asChild` for semantic links. Never wrap a `Link` in a `<button>`.
 - Forms use React Hook Form + Zod. Settings forms must protect dirty state on
   navigation and `beforeunload`.
