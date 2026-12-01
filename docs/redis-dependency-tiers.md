@@ -26,6 +26,7 @@ Current policy:
 | Celery broker | `backend/config/settings/base.py` | Delivery delayed until broker recovers |
 | Uptime state | `backend/apps/common/tasks.py` | Operational signal degraded |
 | Health ping | `backend/apps/common/health.py` | Readiness shows `redis: degraded` |
+| Draft expiry's refused list (`draft_expiry:refused`, ids and times, kept seven days; fixall F2.11) | `backend/apps/applications/tasks/draft_expiry.py` | Fail open: a draft the database refused is tried, and reported, again on the next run |
 
 ## Monitoring Consequences
 
