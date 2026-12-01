@@ -138,24 +138,31 @@ ASGI_APPLICATION = "config.asgi.application"
 # Database — Neon Postgres with connection pooling
 # ---------------------------------------------------------------------------
 #
-# Connection pooling strategy:
-#   - Use Neon's built-in pooler endpoint (append ?pgbouncer=true or use the
-#     pooled connection string from the Neon dashboard) in DATABASE_URL.
-#   - CONN_MAX_AGE=300 reuses connections within each Uvicorn worker process
-#     for up to 5 minutes, reducing connection churn against the Neon pooler.
-#     Kept conservative for 0.25 CU Neon instances with limited connection slots.
-#   - conn_health_checks=True validates connections before use (avoids stale
-#     connections after Neon cold starts or pooler restarts).
-#   - For Celery workers, set a separate DATABASE_URL with lower pool limits
-#     (e.g. ?pool_size=2) to avoid exhausting Neon connection slots.
-#   - Monitor active connections; log warnings at 80% utilization.
+# Connection strategy:
+#   - CONN_MAX_AGE=0: every request closes its connection when it ends (fixall F4,
+#     2026-12-01). The web process is uvicorn under ASGI, where Django runs each
+#     request's synchronous code in a thread of its own, and connections are per
+#     thread, so a connection was never reused by a later request (measured: 25
+#     requests, 25 database sessions). With the old CONN_MAX_AGE=300 Django also
+#     left each one open when the request ended, until garbage collection: up to
+#     73 idle sessions in the harness during the broad matrix, and on CI Postgres
+#     refused connections ("too many clients already") and a catalogue read
+#     answered 500. Production's Postgres allows 50. Django's documentation says
+#     to disable persistent connections under ASGI (ref/databases, "Persistent
+#     connections"); tests/integration/test_asgi_db_connections_f4.py pins it.
+#     Celery closes connections around every task whatever this value is. If
+#     connection set-up cost ever matters, put a pooler (PgBouncer) in front.
+#   - conn_health_checks=True is unchanged; with no connection kept between
+#     requests, the web process no longer has one to check.
+#   - Use Neon's pooled connection string (the pooler endpoint) in DATABASE_URL
+#     when the database is Neon.
 #
 # Requirements: 20.1, 20.2, 20.3, 20.4
 
 DATABASES = {
     "default": dj_database_url.config(
         default=os.environ.get("DATABASE_URL", ""),
-        conn_max_age=300,
+        conn_max_age=0,
         conn_health_checks=True,
         # SSL is required for managed Postgres (Neon) but not for a
         # same-host container DB. Controlled via DB_SSL_REQUIRE
