@@ -397,6 +397,18 @@ test('a conditional offer is blocked until its condition is accepted, then enrol
   await expect(blockedSection).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('enrollment-blocker')).toContainText(/accepted or waived/i);
   await expect(page.getByRole('button', { name: /^Confirm Enrollment$/i })).toHaveCount(0);
+  // The page reads the conditional offer's setup as it loads (fixall F2.6), and the
+  // school's acceptance below promotes the offer to `approved`. A read that reaches the
+  // platform after that is answered with the masked 404 a student gets for a letter the
+  // application no longer has, so this test must not decide while the read is out:
+  // deciding inside it failed the console-error gate on a 404 the test itself caused
+  // (fixall F4-R1-3, f4-evidence.md). Wait until the letter's control has its answer:
+  // no control still "checking" (`data-setup-check`). What a student sees when a real
+  // decision lands inside that read is recorded there as a product finding for the
+  // letter state's owner.
+  const offer = page.getByTestId('official-document-conditional_offer');
+  await expect(offer).toBeAttached({ timeout: 30_000 });
+  await expect(offer.locator('[data-setup-check]')).toHaveCount(0, { timeout: 30_000 });
 
   // The command agrees with the screen — this journey's asserted error path (R18.4).
   gate.allowRequest(CONFIRM_API(applicant.applicationId));
