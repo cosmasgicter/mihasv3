@@ -206,11 +206,14 @@ run-*.js
 !backend/scripts/*.sql
 !backend/scripts/**/*.sql
 # The task 12.3 read-only invariant queries: the fixture
-# tests/unit/test_legacy_column_contraction_12_3.py reads, and the path the 12.3
-# runbook and evidence name (a symlink to the fixture). The *.sql rule above kept
+# tests/unit/test_legacy_column_contraction_12_3.py reads. The *.sql rule above kept
 # the file out of git from the day it was written (problem 3, 2026-11-21).
 !backend/tests/fixtures/legacy_column_contraction_12_3/invariants.sql
-!docs/v2-evidence/12.3/invariants.sql
+# Evidence SQL: the read-only inventory, invariant and probe queries the evidence
+# READMEs, runbooks and backend/scripts/ headers cite (docs/v2-evidence/12.3/invariants.sql
+# is a symlink to the fixture above). The *.sql rule above kept them out of git, so the
+# citations named files only one checkout had (finding W1-R1-5, fixall F3.2).
+!docs/v2-evidence/**/*.sql
 supabase-helper.bat
 
 # Keep important documentation
