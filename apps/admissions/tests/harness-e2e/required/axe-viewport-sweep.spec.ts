@@ -299,6 +299,16 @@ for (const viewport of VIEWPORTS) {
  * its 3 s timer hides it. axe's `color-contrast` rule runs on the action bar's status
  * region inside that window. The label must be opaque before and after the scan, and
  * axe must have evaluated it, so the check cannot pass on a hidden label.
+ *
+ * The window starts at a save this test makes (fixall F4-R1-5). It used to be the
+ * "Saved" the wizard shows when the draft loads, whose start the test cannot see:
+ * `toHaveCSS` could find the label anywhere in its 3 s, and the scan then had only
+ * what was left, so on a slow run the label hid during the scan (opacity "0" after
+ * it; the scan itself had measured the label at rest). Now the test edits an optional
+ * field, waits until that edit has taken the old label away, starts watching for the
+ * new one on every animation frame, and presses "Save now": the scan begins within a
+ * frame of the window opening and has the whole 3 s. `windowUsedMs` records how much
+ * of it the scan took.
  */
 test('the auto-save confirmation meets AA contrast at rest (reduced motion)', async ({
   page,
@@ -310,13 +320,35 @@ test('the auto-save confirmation meets AA contrast at rest (reduced motion)', as
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const viewport of VIEWPORTS.filter((v) => v.label === '390x844' || v.label === '1280x800')) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await page.goto(`/student/application-wizard?mode=resume&draftId=${world!.draftApplicationId}`, {
+    // The personal step, for an optional field this test can change (`?step=` is
+    // honoured on a first load, task 11.2; this draft's school is assigned).
+    await page.goto(`/student/application-wizard?mode=resume&draftId=${world!.draftApplicationId}&step=personal`, {
       waitUntil: 'domcontentloaded',
     });
     await settled(page);
     const bar = page.getByTestId('wizard-action-bar');
     await expect(bar).toBeVisible({ timeout: 60_000 });
     const saved = bar.locator('[role="status"] > span').filter({ hasText: 'Saved' });
+    const nextOfKin = page.getByRole('textbox', { name: /^Next of kin name\b/ });
+    await expect(nextOfKin).toBeEditable({ timeout: 30_000 });
+    // An edit makes the draft dirty, so whichever "Saved" was showing goes away.
+    await nextOfKin.fill(`Harness Kin ${viewport.label}`);
+    await expect(saved, `the edit at ${viewport.label} takes the previous "Saved" away`).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    // From here a "Saved" at full opacity can only be the save this test makes.
+    const shown = page.waitForFunction(
+      () => {
+        const label = Array.from(
+          document.querySelectorAll('[data-testid="wizard-action-bar"] [role="status"] > span'),
+        ).find((el) => (el.textContent || '').trim() === 'Saved');
+        return label && getComputedStyle(label).opacity === '1' ? performance.now() : null;
+      },
+      undefined,
+      { polling: 'raf', timeout: 30_000 },
+    );
+    await bar.getByRole('button', { name: 'Save now' }).click();
+    const shownAt = Number(await (await shown).jsonValue());
     await expect(saved, `"Saved" is shown at rest at ${viewport.label}`).toHaveCSS('opacity', '1', {
       timeout: 15_000,
     });
@@ -325,7 +357,10 @@ test('the auto-save confirmation meets AA contrast at rest (reduced motion)', as
       .include('[data-testid="wizard-action-bar"] [role="status"]')
       .withRules(['color-contrast'])
       .analyze();
-    const opacityAfter = await saved.evaluate((el) => getComputedStyle(el).opacity);
+    const { opacityAfter, scanEndedAt } = await saved.evaluate((el) => ({
+      opacityAfter: getComputedStyle(el).opacity,
+      scanEndedAt: performance.now(),
+    }));
     // The node is found by its selector: axe truncates `html`, and the label's icon
     // path comes before its text.
     const measured: { target: string; data: unknown }[] = [];
@@ -343,6 +378,8 @@ test('the auto-save confirmation meets AA contrast at rest (reduced motion)', as
       surface: '/student/application-wizard',
       element: 'AutoSaveIndicator "Saved" (reduced motion)',
       opacityAfterScan: opacityAfter,
+      // From the frame the label became opaque to the end of the scan, of its 3000 ms.
+      windowUsedMs: Math.round(scanEndedAt - shownAt),
       measured,
       violations: results.violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })),
     });
