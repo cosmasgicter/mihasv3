@@ -109,6 +109,11 @@ export const DesktopSidebar = React.memo(function DesktopSidebar() {
 
   if (!user) return null
 
+  // The identity block's own words (fixall F2.9, the task 35.1 sign-off note): they
+  // wrap instead of truncating ("Beanola Stud…" at 1440x900), and the block's
+  // accessible name holds them in full, collapsed or not.
+  const identityLabel = isAdmin ? 'Beanola Admin' : 'Beanola Student'
+
   return (
     <aside
       aria-label="Main navigation"
@@ -123,7 +128,7 @@ export const DesktopSidebar = React.memo(function DesktopSidebar() {
         <div className={cn(
           'relative flex items-center rounded-lg bg-card/5 transition-all duration-200',
           collapsed ? 'justify-center px-2 py-3' : 'gap-3 px-3 py-3'
-        )} role="img" aria-label="Beanola Admissions">
+        )} role="img" aria-label={`Admissions, ${identityLabel}`} data-testid="sidebar-identity">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm" aria-hidden="true">
             <span className="text-sm font-black tracking-tight">BA</span>
           </div>
@@ -131,8 +136,11 @@ export const DesktopSidebar = React.memo(function DesktopSidebar() {
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-white/70">Admissions</p>
-              <span className="block truncate text-base font-bold text-white transition-opacity duration-200 motion-reduce:transition-none">
-                {isAdmin ? 'Beanola Admin' : 'Beanola Student'}
+              <span
+                className="block break-words text-base font-bold leading-tight text-white transition-opacity duration-200 motion-reduce:transition-none"
+                data-testid="sidebar-identity-label"
+              >
+                {identityLabel}
               </span>
             </div>
           )}
