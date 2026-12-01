@@ -128,7 +128,7 @@
         "scope": "institution",
         "source": "accounts",
         "state": "ok",
-        "value": 2
+        "value": 3
       },
       "today_activity": {
         "definition": "Created, updated, or submitted since midnight in the platform timezone.",
@@ -187,7 +187,7 @@
     },
     "users": {
       "enabled": 2,
-      "total": 2
+      "total": 3
     },
     "windows": {
       "by_status": {

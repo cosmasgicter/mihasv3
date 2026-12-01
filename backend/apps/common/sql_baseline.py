@@ -15,6 +15,11 @@ and ``migrate`` would fail with "no schema has been selected to create in".
 
 Messages from this module never contain a connection string, host or password:
 the version check names only the URL scheme or the server's major version.
+
+The baseline carries no rows, so both builds also run ``seed_system_actor``
+(fixall F3.1, finding W4-R1-4): ``backend/scripts/system_actor_seed.sql`` is
+named in the baseline's ``migration_history``, so ``apply_sql_migrations`` never
+runs it on a database built this way.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from urllib.parse import urlsplit
 from apps.common.management.commands.apply_sql_migrations import _split_sql_statements
 
 BASELINE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "00_full_schema.sql"
+SYSTEM_ACTOR_SEED_PATH = BASELINE_PATH.parent / "system_actor_seed.sql"
 MIN_SERVER_VERSION_NUM = 170000
 POSTGRES_17_REQUIRED = "backend tests require Postgres 17"
 
@@ -76,6 +82,17 @@ def load_baseline(connection, path: Path = BASELINE_PATH) -> int:
     return len(statements)
 
 
+def seed_system_actor(connection, path: Path = SYSTEM_ACTOR_SEED_PATH) -> None:
+    """Run the repository's own idempotent system-actor seed on ``connection``.
+
+    The seed is one ``INSERT ... ON CONFLICT (id) DO NOTHING``, so a database that
+    already holds the row is left as it is. Every automated status change writes
+    the actor's id into a column with a foreign key to ``profiles``.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(Path(path).read_text(encoding="utf-8"))
+
+
 def require_search_path(connection) -> str:
     """Stop unless this session's ``search_path`` selects at least one schema.
 
@@ -120,9 +137,11 @@ __all__ = [
     "BaselineError",
     "MIN_SERVER_VERSION_NUM",
     "POSTGRES_17_REQUIRED",
+    "SYSTEM_ACTOR_SEED_PATH",
     "baseline_statements",
     "is_comment_only",
     "load_baseline",
     "require_postgres_17",
     "require_search_path",
+    "seed_system_actor",
 ]

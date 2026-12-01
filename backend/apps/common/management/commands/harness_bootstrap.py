@@ -41,16 +41,13 @@ Usage (inside the backend container):
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from apps.common.local_database import require_local_database
-from apps.common.sql_baseline import BaselineError, load_baseline, require_search_path
-
-SCRIPTS_DIR = Path(__file__).resolve().parents[4] / "scripts"
+from apps.common.sql_baseline import BaselineError, load_baseline, require_search_path, seed_system_actor
 
 
 class Command(BaseCommand):
@@ -118,10 +115,11 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"harness_bootstrap complete (super-admin: {email})"))
 
     def _seed_system_actor(self) -> None:
-        """Run the repository's own idempotent system-actor seed (ON CONFLICT DO NOTHING)."""
-        sql = (SCRIPTS_DIR / "system_actor_seed.sql").read_text(encoding="utf-8")
-        with connection.cursor() as cursor:
-            cursor.execute(sql)
+        """Run the repository's own idempotent system-actor seed (ON CONFLICT DO NOTHING).
+
+        The same helper seeds every backend test database (fixall F3.1).
+        """
+        seed_system_actor(connection)
 
     # ------------------------------------------------------------------
     # Canonical programs — platform catalogue bootstrap (task 4.3, R4.7)

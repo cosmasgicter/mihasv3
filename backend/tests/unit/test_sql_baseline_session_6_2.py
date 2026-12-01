@@ -230,6 +230,7 @@ def test_search_path_check_runs_on_the_fresh_session_before_migrate(monkeypatch)
     monkeypatch.setattr(sql_test_database, "require_postgres_17", lambda conn, url=None: events.append("version"))
     monkeypatch.setattr(sql_test_database, "load_baseline", lambda conn: events.append("load"))
     monkeypatch.setattr(sql_test_database, "require_search_path", lambda conn: events.append("search_path"))
+    monkeypatch.setattr(sql_test_database, "seed_system_actor", lambda conn: events.append("seed_system_actor"))
 
     from django.conf import settings
 
@@ -251,4 +252,5 @@ def test_search_path_check_runs_on_the_fresh_session_before_migrate(monkeypatch)
         "migrate",
         "apply_sql_migrations",
         "search_path",
+        "seed_system_actor",
     ]

@@ -53,8 +53,8 @@ def _run(*args: str) -> str:
 def _system_actor_profile(db):
     """The system actor the lifecycle tasks write as (backend/scripts/system_actor_seed.sql).
 
-    The test database does not seed it yet (finding W4-R1-4, fixall F3.1), so this
-    file does, the way test_capacity_waitlist_canonical_5_3.py does.
+    Since fixall F3.1 (finding W4-R1-4) the test database seeds it, so this
+    get_or_create finds the row; it stays so the file states what it needs.
     """
     from django.utils import timezone
 

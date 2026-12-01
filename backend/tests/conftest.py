@@ -12,7 +12,6 @@ os.environ.setdefault("TESTING", "1")
 django.setup()
 
 from rest_framework.test import APIClient, APIRequestFactory  # noqa: E402
-from django.apps import apps  # noqa: E402
 from django.core.cache import cache  # noqa: E402
 from django.db import connection  # noqa: E402
 
@@ -101,9 +100,6 @@ def _assert_isolated_test_infrastructure():
     yield
 
 
-_NEVER_TRUNCATE = frozenset({"migration_history", "django_migrations"})
-
-
 @pytest.fixture(autouse=True)
 def _truncate_unmanaged_tables_after_transactional_tests(request, django_db_blocker):
     """Empty ``managed = False`` tables after every transactional test.
@@ -112,7 +108,9 @@ def _truncate_unmanaged_tables_after_transactional_tests(request, django_db_bloc
     rows a transactional test wrote to an unmanaged table survived into the next
     test. Non-transactional tests roll back and need nothing. Managed tables
     (``django_content_type`` and ``auth_permission`` included) and the two history
-    tables are left alone.
+    tables are left alone. The clean-up is ``tests/sql_test_database.py``'s
+    ``reset_unmanaged_tables``, which also seeds the system actor again
+    (``profiles`` is one of the tables it empties; fixall F3.1).
     """
     yield
     from django.test import TransactionTestCase, TestCase
@@ -129,17 +127,10 @@ def _truncate_unmanaged_tables_after_transactional_tests(request, django_db_bloc
         and not is_unittest_transactional
     ):
         return
+    from tests.sql_test_database import reset_unmanaged_tables
+
     with django_db_blocker.unblock():
-        managed = {
-            model._meta.db_table for model in apps.get_models(include_auto_created=True) if model._meta.managed
-        }
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
-            present = {row[0] for row in cursor.fetchall()}
-            targets = sorted(present - managed - _NEVER_TRUNCATE)
-            if targets:
-                quoted = ", ".join(connection.ops.quote_name(name) for name in targets)
-                cursor.execute(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE")
+        reset_unmanaged_tables(connection)
 
 
 @pytest.fixture(autouse=True)
