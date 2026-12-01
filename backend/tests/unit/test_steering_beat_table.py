@@ -26,3 +26,10 @@ def test_beat_table_matches_schedule():
     documented = _table_task_names()
     assert len(documented) == len(set(documented)), "duplicate row in the beat table"
     assert sorted(documented) == scheduled
+
+
+def test_stated_entry_count_matches_schedule():
+    """The sentence above the table states how many entries the schedule has (fixall F3.13)."""
+    section = TECH_MD.read_text().split("## Celery Beat Periodic Tasks", 1)[1].split("\n## ", 1)[0]
+    stated = re.findall(r"The schedule is the (\d+) entries of `CELERY_BEAT_SCHEDULE`", section)
+    assert stated == [str(len(settings.CELERY_BEAT_SCHEDULE))]

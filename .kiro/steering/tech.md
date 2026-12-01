@@ -453,7 +453,7 @@ State-changing endpoints use the `@idempotent` decorator (`backend/apps/common/i
 
 ## Celery Beat Periodic Tasks
 
-Celery Beat runs as one dedicated instance (exactly 1, to avoid duplicate dispatches); `infrastructure.md` describes the production host, which has been offline since about 2026-10-09, with the Deploy workflow disabled until a new server is set up with `docs/runbooks/new-server-deploy.md`. The schedule is the 21 entries of `CELERY_BEAT_SCHEDULE` in `backend/config/settings/base.py`; the table below lists the entries it documented before Spec A and the later additions are in that file (a table pinned to the schedule is task 4.4 of the platform-simplification spec):
+Celery Beat runs as one dedicated instance (exactly 1, to avoid duplicate dispatches); `infrastructure.md` describes the production host, which has been offline since about 2026-10-09, with the Deploy workflow disabled until a new server is set up with `docs/runbooks/new-server-deploy.md`. The schedule is the 20 entries of `CELERY_BEAT_SCHEDULE` in `backend/config/settings/base.py`, and the table below lists every one of them (`backend/tests/unit/test_steering_beat_table.py` fails when the table, or this count, differs from the schedule; platform-simplification task 4.4, recounted by fixall F3.13). Beat keeps its schedule in memory (`CELERY_BEAT_SCHEDULER = "celery.beat:Scheduler"`, fixall F1.2), so every start of beat begins fresh: after a restart an interval task waits one interval and a daily task its next time of day.
 
 | Task | Schedule | Purpose |
 |------|----------|---------|
