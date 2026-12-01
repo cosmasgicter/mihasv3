@@ -9,10 +9,12 @@
 **Candidate base commit:** `bae29a28d9657f288b3339062adb31285959c966` (task-3.6
 tool/test files are working-tree additions — this task does not commit).
 **Schema fingerprint (release DB):**
-`sha256:9db91753e5b6ab56a1da88685e8ed03970dfac47ebc686590f1e7e1df81ee390`
-(re-emitted 2026-11-30 by the fixall-2026-11-30 run, F1.5, after
-`2026_07_16_02_canonical_assignment_backfill.sql` was made trigger-safe; see the
-regeneration log at the foot of this file. Before that `sha256:333340c2…`, re-emitted
+`sha256:c16ea54b4af7dc318c614932e0c94e5aab588a332515729a3611e6d47047d216`
+(re-emitted 2026-12-01 by the fixall-2026-11-30 run, F2.12, which added
+`2026_11_30_01_student_number_race_safe.sql`; see the regeneration log at the foot of
+this file. Before that `sha256:9db91753…`, re-emitted 2026-11-30 by the same run, F1.5,
+after `2026_07_16_02_canonical_assignment_backfill.sql` was made trigger-safe. Before
+that `sha256:333340c2…`, re-emitted
 2026-11-29 by the finish-2026-11-21 run, W4, after Spec B task 6.5 changed
 `2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql` and
 `2026_11_22_02_fk_covering_indexes.sql`.
@@ -331,3 +333,14 @@ and a second run reported "All 51 migrations already applied". Still 82 rows (36
 capture's migration history does not name the script, and it was added after the old
 server's last successful deploy. `--check-freshness` reports FRESHNESS OK, and the
 fingerprint moves to `sha256:9db91753…`.
+### Regeneration 2026-12-01 (fixall-2026-11-30, F2.12: the race-safe student-number helper)
+Re-emitted by the same §5 path on a fresh `v2_mig_history_f2` (local Postgres 17.10)
+because `2026_11_30_01_student_number_race_safe.sql` is a new June 2026+ script: it
+redefines `next_student_number` so concurrent first use of a new (code, year) sequence
+no longer fails in every caller but one, as `application_number_sequences_race_safe.sql`
+did for `next_application_number` (decided 2026-11-30 under the owner's full approval).
+`migrate --noinput` created Django's tables, `apply_sql_migrations` applied 39 of 52
+scripts with 0 failures, and a second run reported "All 52 migrations already applied".
+The report now has **83** rows (37 June 2026+); the one added row is that script's
+(checksum `25b8d5d945fd…`), and no other checksum changed. `--check-freshness` reports
+FRESHNESS OK, and the fingerprint moves to `sha256:c16ea54b…`.

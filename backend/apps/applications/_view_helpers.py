@@ -401,6 +401,27 @@ def _generate_student_number(institution_name: str = '') -> str:
     return f"{prefix}{uuid.uuid4().hex[:5].upper()}"
 
 
+#: How many student numbers one assignment draws before it gives up (fixall F2.12).
+STUDENT_NUMBER_ASSIGN_ATTEMPTS = 5
+
+#: The unique constraints on ``applications.student_number``. The verified baseline
+#: names it ``applications_student_number_key``; ``2026_06_08_student_number.sql``
+#: adds ``uq_applications_student_number`` where that name does not exist.
+STUDENT_NUMBER_CONSTRAINTS = frozenset(
+    {"applications_student_number_key", "uq_applications_student_number"}
+)
+
+
+def _is_student_number_conflict(exc) -> bool:
+    """True when the ``IntegrityError`` ``exc`` is a duplicate student number."""
+    diag = getattr(getattr(exc, "__cause__", None), "diag", None)
+    constraint = getattr(diag, "constraint_name", None)
+    if constraint is not None:
+        return constraint in STUDENT_NUMBER_CONSTRAINTS
+    # SQLite, and drivers without diagnostics, only name the column in the message.
+    return "applications.student_number" in str(exc)
+
+
 def assign_student_number_if_needed(application) -> str | None:
     """Idempotently assign a student number to a fully-accepted application.
 
@@ -410,14 +431,38 @@ def assign_student_number_if_needed(application) -> str | None:
 
     Should be called inside the same transaction/lock as the status transition
     to ``enrolled`` so concurrent callers cannot double-assign.
+
+    A number another enrolment took first is replaced (fixall F2.12, the same
+    bounded retry as ``_create_application_with_number``): the write runs in a
+    savepoint, so a duplicate leaves the enclosing transaction usable, and on that
+    constraint only a fresh number is drawn, at most
+    ``STUDENT_NUMBER_ASSIGN_ATTEMPTS`` times. Any other integrity error is raised
+    at once. Each collision means another enrolment kept that number, so up to
+    ``STUDENT_NUMBER_ASSIGN_ATTEMPTS`` concurrent enrolments for one code and year
+    all get one, even on the count-based fallback.
     """
     if getattr(application, "student_number", None):
         return application.student_number
-    number = _generate_student_number(application.institution or "")
-    application.student_number = number
-    # Persist via a targeted update so we don't clobber other in-flight writes.
-    Application.objects.filter(id=application.id).update(student_number=number)
-    return number
+    from django.db import IntegrityError, transaction
+
+    for attempt in range(1, STUDENT_NUMBER_ASSIGN_ATTEMPTS + 1):
+        number = _generate_student_number(application.institution or "")
+        try:
+            # Persist via a targeted update so we don't clobber other in-flight writes.
+            with transaction.atomic():
+                Application.objects.filter(id=application.id).update(student_number=number)
+        except IntegrityError as exc:
+            if attempt == STUDENT_NUMBER_ASSIGN_ATTEMPTS or not _is_student_number_conflict(exc):
+                raise
+            logger.warning(
+                "student number already taken; drawing another (attempt %s of %s)",
+                attempt + 1,
+                STUDENT_NUMBER_ASSIGN_ATTEMPTS,
+            )
+            continue
+        application.student_number = number
+        return number
+    return None  # pragma: no cover - the loop returns or raises
 
 
 

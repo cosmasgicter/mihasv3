@@ -1,19 +1,19 @@
 {
   "report_version": "1",
-  "generated_at": "2026-11-30T08:57:04.885488+00:00",
+  "generated_at": "2026-12-01T00:31:21.156231+00:00",
   "source": "database-introspection (apps.common.schema_manifest)",
   "environment": {
     "label": "release-canonical-committed-path",
-    "identity": "host=127.0.0.1 db=v2_mig_history_f1",
+    "identity": "host=127.0.0.1 db=v2_mig_history_f2",
     "vendor": "postgresql",
     "server_version": "17.10",
     "schema": "public",
     "reduced": false
   },
-  "schema_fingerprint": "sha256:9db91753e5b6ab56a1da88685e8ed03970dfac47ebc686590f1e7e1df81ee390",
-  "manifest_generated_at": "2026-11-30T08:57:04.876066+00:00",
-  "migration_count": 82,
-  "june_2026_plus_count": 36,
+  "schema_fingerprint": "sha256:c16ea54b4af7dc318c614932e0c94e5aab588a332515729a3611e6d47047d216",
+  "manifest_generated_at": "2026-12-01T00:31:21.129139+00:00",
+  "migration_count": 83,
+  "june_2026_plus_count": 37,
   "migrations": [
     {
       "migration_name": "001_extensions.sql",
@@ -282,229 +282,235 @@
     {
       "migration_name": "2026_06_08_00_canonical_programs_id_default.sql",
       "checksum": "a66ba52e5d8f82badc0e1c35886548f5a90e9c9af75158d4ffe42d21f2e10670",
-      "applied_at": "2026-11-30T08:57:03.349132+00:00",
+      "applied_at": "2026-12-01T00:31:16.799094+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_08_01_multi_tenant_beanola_admissions.sql",
       "checksum": "7f0e69390dffe8c1e7e3788f3830fbe435eb153aefaf366c3ebf7253431de7aa",
-      "applied_at": "2026-11-30T08:57:03.365397+00:00",
+      "applied_at": "2026-12-01T00:31:16.819036+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_08_03_institution_document_profiles.sql",
       "checksum": "8a4007e90d586323f01357f7eacc8420c2cb25da3ec77c2043dfd5cac34f8917",
-      "applied_at": "2026-11-30T08:57:03.390538+00:00",
+      "applied_at": "2026-12-01T00:31:16.873468+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_08_04_communication_templates_tenant.sql",
       "checksum": "168fcfab5df7ad7f8dc6a7e9677b027b492257dc5b4994d975530e14558c265f",
-      "applied_at": "2026-11-30T08:57:03.394817+00:00",
+      "applied_at": "2026-12-01T00:31:16.884132+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_08_student_number.sql",
       "checksum": "57165411afb50e3524bc89fcfda5388ca9354255ec80c547784e5de9b8dd4b05",
-      "applied_at": "2026-11-30T08:57:03.396925+00:00",
+      "applied_at": "2026-12-01T00:31:16.889177+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_18_01_institution_domain_lifecycle.sql",
       "checksum": "052aedf1047154d9280db59af5ffd67a4609a8bb30dd35b50798aa3820bee0a2",
-      "applied_at": "2026-11-30T08:57:03.401883+00:00",
+      "applied_at": "2026-12-01T00:31:16.901189+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_25_01_multi_tenant_fk_index_backfill.sql",
       "checksum": "7b8a185d8019e328ec3b53a3cb575047d2a4aaa064c950317fc30ae26ee24ba3",
-      "applied_at": "2026-11-30T08:57:03.410083+00:00",
+      "applied_at": "2026-12-01T00:31:16.920343+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_06_25_02_jobs_ops_scaffold_tables.sql",
       "checksum": "21f5db3627ca9c9ebac5290da295741e559ac19fbce8290a7f0107edd9bf9a45",
-      "applied_at": "2026-11-30T08:57:03.424907+00:00",
+      "applied_at": "2026-12-01T00:31:16.946370+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_16_01_canonical_assignment_expand.sql",
       "checksum": "c35c29796e02b9a95fa0da804b8c735e5415850955291872bc0420dbf45fcf33",
-      "applied_at": "2026-11-30T08:57:03.427056+00:00",
+      "applied_at": "2026-12-01T00:31:16.948933+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_16_02_canonical_assignment_backfill.sql",
       "checksum": "a44f4b4ac2b60b171cbf948a574f8b6c9904f501f66d9b5c582ff8b72579db89",
-      "applied_at": "2026-11-30T08:57:03.436512+00:00",
+      "applied_at": "2026-12-01T00:31:16.965323+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_16_03_canonical_assignment_validate.sql",
       "checksum": "c1100026111b7d6e9b2009254bf36bd0c26d110ca9e765d6109ad12283249339",
-      "applied_at": "2026-11-30T08:57:03.447137+00:00",
+      "applied_at": "2026-12-01T00:31:16.990662+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_17_01_integrity_constraints_expand.sql",
       "checksum": "fa13a52246e30e8f4b8cc94f3a528559f43187a458a8a8339c100dc0a342e42b",
-      "applied_at": "2026-11-30T08:57:03.451899+00:00",
+      "applied_at": "2026-12-01T00:31:17.001354+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_17_02_communication_template_unique_switch.sql",
       "checksum": "80bcffd8cdfdd14860012adce9fca3c54bb66e9c70343b11d11b84ad31a03e96",
-      "applied_at": "2026-11-30T08:57:03.458469+00:00",
+      "applied_at": "2026-12-01T00:31:17.019991+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_18_01_tenant_fk_validate.sql",
       "checksum": "c60fc91154c7f1f2a0d7e0f8a373e5f44790e3cd24376037ccf7b66e88bce7d8",
-      "applied_at": "2026-11-30T08:57:03.460356+00:00",
+      "applied_at": "2026-12-01T00:31:17.025116+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_19_01_payments_documents_expand.sql",
       "checksum": "861cdec7fb24ea452ddaa13b8a326c1a336397d851b1182adc052193b3cb8c51",
-      "applied_at": "2026-11-30T08:57:03.473495+00:00",
+      "applied_at": "2026-12-01T00:31:17.057529+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_19_02_payments_documents_backfill.sql",
       "checksum": "f07b48b821b33e7617d3161284424664bc9061c6365513295374aca771011aeb",
-      "applied_at": "2026-11-30T08:57:03.479698+00:00",
+      "applied_at": "2026-12-01T00:31:17.076966+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_19_03_payments_documents_validate.sql",
       "checksum": "757c02c44883b13a43d76c0051830cf0930cf0355f5ce2260563db8bc1f6669c",
-      "applied_at": "2026-11-30T08:57:03.483885+00:00",
+      "applied_at": "2026-12-01T00:31:17.089105+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_20_01_tenant_onboarding.sql",
       "checksum": "570474d14cf390b8d520a96804718965313d7734412964d7c00ed840467e80c7",
-      "applied_at": "2026-11-30T08:57:03.487420+00:00",
+      "applied_at": "2026-12-01T00:31:17.100922+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_21_01_tenant_staff_invitations.sql",
       "checksum": "e2c6a9fbd2af1f71b9d1308e2d8eadd4d6307d5822b25260f2f07524def9fa27",
-      "applied_at": "2026-11-30T08:57:03.488960+00:00",
+      "applied_at": "2026-12-01T00:31:17.106178+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_22_01_tenant_change_requests.sql",
       "checksum": "8f83fb165767901f060c3a4dd972a71a8a5d00e4a042a2b8114d98b37b7f5792",
-      "applied_at": "2026-11-30T08:57:03.490964+00:00",
+      "applied_at": "2026-12-01T00:31:17.112524+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_23_01_application_assignment_snapshot.sql",
       "checksum": "e5e514adfc4b19b052b63225720773e728f9a459f7b48161a448c5f4f0cb1966",
-      "applied_at": "2026-11-30T08:57:03.492432+00:00",
+      "applied_at": "2026-12-01T00:31:17.119330+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_24_01_application_draft_name.sql",
       "checksum": "305f8ee21b07535ed0f22c8ad8110468d03c4a904d7b30e92953d2cf4fb6ed86",
-      "applied_at": "2026-11-30T08:57:03.493363+00:00",
+      "applied_at": "2026-12-01T00:31:17.122602+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_25_01_canonical_subject_catalog.sql",
       "checksum": "64c2550009c138a3c8db53fb6844c85dc375b8e23f71e53d58d9fdefb6d8ff94",
-      "applied_at": "2026-11-30T08:57:03.499136+00:00",
+      "applied_at": "2026-12-01T00:31:17.139983+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_26_01_document_evidence_lifecycle.sql",
       "checksum": "4daf5f9ce42ccda75c5a9df5af20f50e5f3f493fe1fab090179fdbed9df6bd42",
-      "applied_at": "2026-11-30T08:57:03.500880+00:00",
+      "applied_at": "2026-12-01T00:31:17.144361+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_26_02_document_current_slot_alignment.sql",
       "checksum": "c40ff6bac9a65baf25b71f00a79c54763b9ffde5690f826d33040a2450a5116e",
-      "applied_at": "2026-11-30T08:57:03.510188+00:00",
+      "applied_at": "2026-12-01T00:31:17.172417+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_07_30_01_payment_fee_quotes.sql",
       "checksum": "3b8979de1449019d586b982de4495f487d04296c7d419b35900ad71cee3ae2f8",
-      "applied_at": "2026-11-30T08:57:03.512493+00:00",
+      "applied_at": "2026-12-01T00:31:17.178916+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_06_01_admin_saved_filters.sql",
       "checksum": "5547808b8033ee25155d8686410f0949e26979308e784d4ec87cf4c42f729d31",
-      "applied_at": "2026-11-30T08:57:03.521935+00:00",
+      "applied_at": "2026-12-01T00:31:17.205161+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_09_01_application_tracking_secret.sql",
       "checksum": "3cc2e7416ecd2ee3808a97ac3b088f838666c200d87022ea23666736dc27783b",
-      "applied_at": "2026-11-30T08:57:03.524990+00:00",
+      "applied_at": "2026-12-01T00:31:17.211471+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_12_01_tenant_new_table_fk_validate.sql",
       "checksum": "e4650ba53dcfcb5c46ce7f7d72498b8e6a2fd1962e1b269b41c22285267284af",
-      "applied_at": "2026-11-30T08:57:03.526775+00:00",
+      "applied_at": "2026-12-01T00:31:17.217255+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_13_01_widen_application_snapshot_columns.sql",
       "checksum": "a53d8a78e95d8cecee86bad03ed438e37e454ca24b546595efe80a4c57b74cd1",
-      "applied_at": "2026-11-30T08:57:03.531190+00:00",
+      "applied_at": "2026-12-01T00:31:17.231473+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_14_01_neutral_platform_communication_templates.sql",
       "checksum": "3f6823fea9ef87af1a577b7d2c90a621c6678d0d5d7c13a2ee47ce8e84740ce4",
-      "applied_at": "2026-11-30T08:57:03.538745+00:00",
+      "applied_at": "2026-12-01T00:31:17.251950+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_08_15_01_widen_application_intake_snapshot.sql",
       "checksum": "b68c5261f6f598a5a94d08da8a219283f4aca7b8a6767a97aee53031adb8e513",
-      "applied_at": "2026-11-30T08:57:03.540458+00:00",
+      "applied_at": "2026-12-01T00:31:17.257315+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_11_02_01_repair_document_snapshot_presence.sql",
       "checksum": "909c72cb64ac897c4c7253c0a39dd0e7f06ed5e2370dd418ecc829f72ac65223",
-      "applied_at": "2026-11-30T08:57:03.544549+00:00",
+      "applied_at": "2026-12-01T00:31:17.269577+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql",
       "checksum": "921e1dc6d498ebeee7016023ce2704dffd964af89fd834f1e3631c4079ac4156",
-      "applied_at": "2026-11-30T08:57:03.547356+00:00",
+      "applied_at": "2026-12-01T00:31:17.278766+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_11_22_02_fk_covering_indexes.sql",
       "checksum": "8575b825d2387e0e6f726ad52b827e32d5d43b3a28915930fa21b974e40a8862",
-      "applied_at": "2026-11-30T08:57:03.576874+00:00",
+      "applied_at": "2026-12-01T00:31:17.366087+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "2026_11_22_03_widen_checks_to_product_values.sql",
       "checksum": "1a924bd315d1029ffecefc34ecaef68827062c13158c840ca57beb0d91b1f4c7",
-      "applied_at": "2026-11-30T08:57:03.579894+00:00",
+      "applied_at": "2026-12-01T00:31:17.377775+00:00",
+      "june_2026_plus": true
+    },
+    {
+      "migration_name": "2026_11_30_01_student_number_race_safe.sql",
+      "checksum": "25b8d5d945fd422200fe8ece3d40e2db6a4fa9f5d8813931920a11547ff99169",
+      "applied_at": "2026-12-01T00:31:17.384849+00:00",
       "june_2026_plus": true
     },
     {
       "migration_name": "application_number_sequences_race_safe.sql",
       "checksum": "55b008b107168b6001308f8402e735f485a09dae84b0a0ff330f041b9fb8f8fe",
-      "applied_at": "2026-11-30T08:57:03.582024+00:00",
+      "applied_at": "2026-12-01T00:31:17.387566+00:00",
       "june_2026_plus": false
     },
     {
       "migration_name": "perf_idx_applications_status_submitted_at.sql",
       "checksum": "6a81b44c0c3c33507c1d678789e9c0da1016fd73fabf1a7f45b0cf97a166c697",
-      "applied_at": "2026-11-30T08:57:03.587927+00:00",
+      "applied_at": "2026-12-01T00:31:17.395060+00:00",
       "june_2026_plus": false
     }
   ],
@@ -552,6 +558,7 @@
     "2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql",
     "2026_11_22_02_fk_covering_indexes.sql",
     "2026_11_22_03_widen_checks_to_product_values.sql",
+    "2026_11_30_01_student_number_race_safe.sql",
     "application_number_sequences.sql",
     "application_number_sequences_race_safe.sql",
     "backfill_application_documents_from_legacy_urls.sql",
@@ -597,6 +604,7 @@
     "2026_11_02_01_repair_document_snapshot_presence.sql",
     "2026_11_22_01_timestamptz_for_naive_timestamp_columns.sql",
     "2026_11_22_02_fk_covering_indexes.sql",
-    "2026_11_22_03_widen_checks_to_product_values.sql"
+    "2026_11_22_03_widen_checks_to_product_values.sql",
+    "2026_11_30_01_student_number_race_safe.sql"
   ]
 }
