@@ -548,10 +548,11 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
    *
    * The "Draft restored successfully" toast covered the step's heading at 390x844 and
    * the Still needed heading at 1440x900, for its five seconds after every resume. It
-   * is now a line in the page's flow. So for three seconds after the draft opens, every
-   * heading in view is the element at its own centre (app chrome, the mobile header and
-   * the action bar, excepted); the line is announced by a polite region, and its 44 px
-   * control dismisses it. At 1440x900 the sidebar's identity words are whole.
+   * is now a line in the page's flow. So for three seconds after the draft opens, no
+   * toast's box overlaps any heading in view, and every such heading is the element at
+   * its own centre (app chrome, the mobile header and the action bar, excepted); the
+   * line is announced by a polite region, and its 44 px control dismisses it. At
+   * 1440x900 the sidebar's identity words are whole.
    */
   test('the draft-restored message covers no heading, is announced and can be dismissed', async ({
     page,
@@ -569,8 +570,8 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
     });
 
     for (const viewport of [
-      { label: '390x844', width: 390, height: 844 },
       { label: '1440x900', width: 1440, height: 900 },
+      { label: '390x844', width: 390, height: 844 },
     ]) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.goto(`/student/application-wizard?mode=resume&draftId=${applicationId}`, {
@@ -581,9 +582,10 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
 
       // Sampled across the toast's old lifetime, from the moment the steps render.
       const covered: string[] = [];
+      const restoreToasts: string[] = [];
       let checked = 0;
       for (let sample = 0; sample < 12; sample += 1) {
-        const { inView, hits } = await page.evaluate(() => {
+        const { inView, hits, toastTexts } = await page.evaluate(() => {
           const chrome = (el: Element | null) =>
             Boolean(el?.closest('header, nav, [data-testid="wizard-action-bar"]'));
           const headings = Array.from(
@@ -591,6 +593,10 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
           );
           const out: string[] = [];
           let seen = 0;
+          // Every toast on screen, as boxes: a toast over any part of a heading covers it.
+          const toasts = Array.from(document.querySelectorAll<HTMLElement>('[data-toast-container] [role]'))
+            .map((toast) => ({ text: (toast.textContent || '').trim().slice(0, 40), rect: toast.getBoundingClientRect() }))
+            .filter(({ rect }) => rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < window.innerWidth);
           for (const heading of headings) {
             const rect = heading.getBoundingClientRect();
             if (rect.width < 2 || rect.height < 2) continue;
@@ -598,21 +604,34 @@ test.describe('The wizard is usable on a phone (R16.1-R16.3, R16.7-R16.8)', () =
             const y = rect.top + rect.height / 2;
             if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
             seen += 1;
+            const name = `"${(heading.textContent || '').trim().slice(0, 40)}"`;
+            for (const toast of toasts) {
+              const overlapX = Math.min(rect.right, toast.rect.right) - Math.max(rect.left, toast.rect.left);
+              const overlapY = Math.min(rect.bottom, toast.rect.bottom) - Math.max(rect.top, toast.rect.top);
+              if (overlapX > 1 && overlapY > 1) out.push(`${name} under the toast "${toast.text}"`);
+            }
             const top = document.elementFromPoint(x, y);
             if (!top || heading.contains(top) || chrome(top)) continue;
             out.push(
-              `"${(heading.textContent || '').trim().slice(0, 40)}" under ${top.tagName.toLowerCase()}` +
+              `${name} under ${top.tagName.toLowerCase()}` +
                 `${top.closest('[data-toast-container]') ? ' (toast)' : ''}: "${(top.textContent || '').trim().slice(0, 40)}"`,
             );
           }
-          return { inView: seen, hits: out };
+          return { inView: seen, hits: out, toastTexts: toasts.map((toast) => toast.text) };
         });
         checked += inView;
         covered.push(...hits.map((hit) => `${viewport.label} sample ${sample}: ${hit}`));
+        restoreToasts.push(
+          ...toastTexts
+            .filter((text) => /draft (restored|loaded)/i.test(text))
+            .map((text) => `${viewport.label} sample ${sample}: toast "${text}" on screen`),
+        );
         await page.waitForTimeout(250);
       }
       console.log(`[draft-notice] ${viewport.label}: ${checked} heading checks over 12 samples`);
       expect(checked, `headings were in view at ${viewport.label}`).toBeGreaterThan(0);
+      // Before the fix the message was this toast, on screen over the step.
+      expect(restoreToasts, `no draft-restored toast is over the page at ${viewport.label}`).toEqual([]);
       expect(covered, `no heading is covered at ${viewport.label}`).toEqual([]);
 
       const notice = page.getByTestId('wizard-draft-notice');
