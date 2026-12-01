@@ -25,6 +25,20 @@ def _mock_app(status="draft", days_since_update=10, program="CS", intake="Jan 20
     return app
 
 
+def _stale_drafts(mock_app_cls, drafts):
+    """Mock the draft sweep's stale-draft query to return ``drafts``.
+
+    The sweep takes its slice oldest first with drafts refused in an earlier run
+    excluded (fixall F2.11): ``filter(...).exclude(...).order_by(...)[:50]``. Before
+    that the query was ``filter(...)[:50]`` and these tests set
+    ``objects.filter.return_value = [app]``; the assertions are unchanged.
+    """
+    query = mock_app_cls.objects.filter.return_value
+    query.exclude.return_value.order_by.return_value = drafts
+    # The unassigned-draft count the sweep logs.
+    query.count.return_value = 0
+
+
 # Patch paths — tasks use local imports so we patch the source models/services
 _APP_MODEL = "apps.applications.models.Application"
 _TRANSITION = "apps.applications.services.transition_application_status"
@@ -52,7 +66,7 @@ class TestDraftExpiryReminderTrigger:
         """Drafts with no updates in 7+ days get a reminder notification + email (batched)."""
         app = _mock_app(days_since_update=10)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         # Batched dedup lookup returns no already-sent keys.
         mock_notif.objects.filter.return_value.values_list.return_value = []
 
@@ -78,7 +92,7 @@ class TestDraftExpiryReminderTrigger:
         app = _mock_app(days_since_update=10)
         dedup_key = f"draft_reminder_{app.id}_{tz.now().strftime('%Y-%m-%d')}"
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_notif.objects.filter.return_value.values_list.return_value = [dedup_key]
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -99,7 +113,7 @@ class TestDraftExpiryTransition:
         """Drafts with no updates for 30+ days are transitioned to expired via the batch helper."""
         app = _mock_app(days_since_update=35)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_bulk_transition.return_value = [(app, "draft")]
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -119,7 +133,7 @@ class TestDraftExpiryTransition:
         """Expired drafts trigger both a notification and an email to the student (batched)."""
         app = _mock_app(days_since_update=31)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_bulk_transition.return_value = [(app, "draft")]
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -146,7 +160,7 @@ class TestUrgencyIndicator:
         """Draft at 28 days (2 days until expiry) includes urgency indicator."""
         app = _mock_app(days_since_update=28)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_notif.objects.filter.return_value.values_list.return_value = []
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -165,7 +179,7 @@ class TestUrgencyIndicator:
         """Draft at 29 days (1 day until expiry) includes singular urgency indicator."""
         app = _mock_app(days_since_update=29)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_notif.objects.filter.return_value.values_list.return_value = []
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -183,7 +197,7 @@ class TestUrgencyIndicator:
         """Drafts within 3 days of expiry get an urgent email subject."""
         app = _mock_app(days_since_update=27)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_notif.objects.filter.return_value.values_list.return_value = []
 
         from apps.applications.tasks import draft_expiry_reminder_task
@@ -200,7 +214,7 @@ class TestUrgencyIndicator:
         """Drafts at 10 days (20 days until expiry) do NOT include urgency indicator."""
         app = _mock_app(days_since_update=10)
 
-        mock_app_cls.objects.filter.return_value = [app]
+        _stale_drafts(mock_app_cls, [app])
         mock_notif.objects.filter.return_value.values_list.return_value = []
 
         from apps.applications.tasks import draft_expiry_reminder_task
